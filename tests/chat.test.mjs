@@ -97,3 +97,16 @@ test('desktop chat switch restores history and host state, clearing removes arch
  use('forget')
  assert.deepEqual(use('view').chats,[])
 })
+test('identical model settings preserve archives, changing provider context requires consent',()=>{
+ let record
+ const api=controller({load:()=>record,save:(_,v)=>record=v,allowed:()=>true})
+ const config={engine:'Mesh',target:'first',token:'fixture'}
+ api.request('configure',config)
+ record.history=[{user:true,text:'draft'}]
+ const second=api.request('openChat',{engine:'Mesh'})
+ const same=api.request('configure',{...config,token:''})
+ assert.equal(same.chatId,second.chatId)
+ assert.equal(same.chats.length,1)
+ assert.throws(()=>api.request('configure',{...config,target:'new'}))
+ assert.equal(api.request('configure',{...config,target:'new',resetHistory:true}).chats.length,0)
+})

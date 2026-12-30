@@ -15,7 +15,7 @@ export function controller({load,save,allowed,notify,host,transport,delay=2000})
     const summary=(id,items)=>({id,title:items.find(m=>m.user)?.text.slice(0,100)||''})
     const chats=archive.map(row=>summary(row.id,row.history))
     if(history.length)chats.unshift({...summary(chatId||'active',history),active:true})
-    return {engine, history, chats, busy:active.has(engine), canPause:!!state.pending && active.has(engine), paused:!!state.pending && !active.has(engine),
+    return {engine, history, chats, chatId:chatId||'active', busy:active.has(engine), canPause:!!state.pending && active.has(engine), paused:!!state.pending && !active.has(engine),
       error, configured:engine==='Local' || !!config,
       origin:config?.origin, org:config?.org, botId:config?.botId, target:config?.target}
   }
@@ -91,7 +91,10 @@ export function controller({load,save,allowed,notify,host,transport,delay=2000})
         data={...data,token:record.config.token}
       if(Object.hasOwn(endpoints,engine) && !data.token)data={...data,token:record.config?.token}
       const config = validate(engine.startsWith('VOS-') ? {...data,engine:'VOS',target:engine.slice(4)} : data)
-      save(engine,{config,history:[],state:{}})
+      if(!record.config||Object.keys(config).some(k=>record.config[k]!==config[k])){
+        if(Object.hasOwn(endpoints,engine)&&(record.history.length||record.archive?.length)&&data.resetHistory!==true)throw Error('confirm')
+        save(engine,{config,history:[],state:{},chatId:randomUUID()})
+      }
     } else if (command==='send' && (engine==='Local' || record.config) && !record.state.pending &&
         typeof data.text==='string' && data.text.trim() && data.text.length<=16000) {
       void run(engine,record,data.text.trim()).catch(()=>notify(engine))

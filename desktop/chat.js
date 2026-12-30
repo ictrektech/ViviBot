@@ -6,6 +6,7 @@ const t=translate
 const engine = $('engine')
 const box = $('message')
 const drafts = new Map()
+const draftKey=()=>JSON.stringify([selected,current?.chatId||'active'])
 const thread = $('thread')
 let selected, revision = 0, last, current
 const route = $('route')
@@ -48,7 +49,7 @@ function settings() {
   else if(vos)$('name').textContent='VOS · '+engine.selectedOptions[0].text
   $('target').parentElement.hidden=vos
   $('fields').hidden = $('save').hidden = local
-  $('forget').hidden = !current?.configured
+  $('forget').hidden = !current?.configured||current.canOpenChat===false
   $('forget').textContent = local ? t('New chat','新对话') : t('Disconnect','断开连接')
   $('organization').hidden = selected !== 'OpenBot'
   $('org').required = selected === 'OpenBot'
@@ -91,7 +92,11 @@ function settings() {
   if(local && vos)$('list').click()
 }
 function paint(view) {
+  const before=draftKey()
+  if(current)drafts.set(before,box.value)
+  const restore=!current
   current = view
+  if(restore||before!==draftKey())box.value=drafts.get(draftKey())||''
   const bottom = thread.scrollHeight-thread.clientHeight-thread.scrollTop<60
   const key = JSON.stringify([selected,locale,view.history,view.configured,view.busy])
   if (key!==last) {
@@ -158,14 +163,14 @@ function resize() {
 const choice=$('choice')
 let lookup=0
 function activate(next) {
-  if(selected) drafts.set(selected,box.value)
+  if(selected&&current) drafts.set(draftKey(),box.value)
   selected=next
   revision++
   last=current=null
   thread.replaceChildren()
   $('status').replaceChildren()
   $('settings').disabled=true
-  box.value=drafts.get(selected)||''
+  box.value=''
   resize()
   if(selected)return request('view')
 }
@@ -268,8 +273,12 @@ $('forget').onclick=async()=>{
 }
 $('config').onsubmit=async event=>{
   event.preventDefault()
-  if(await request('configure',Object.fromEntries(['origin','target','org','botId','token'].map(k=>[k,$(k).value.trim()])))) {
-    box.value=''
+  const data=Object.fromEntries(['origin','target','org','botId','token'].map(k=>[k,$(k).value.trim()]))
+  if(['Mesh','Zen'].includes(selected)&&current?.chats?.length&&(data.token||data.target!==current.target)){
+    data.resetHistory=confirm(t('Changing the model or key clears all local chats for this provider. Continue?','更换模型或密钥会清空此服务的所有本地对话。继续吗？'))
+    if(!data.resetHistory)return
+  }
+  if(await request('configure',data)) {
     resize()
     $('panel').close()
   }
@@ -286,13 +295,13 @@ $('composer').onsubmit=async event=>{
   if(!current)return
   if(!current.configured) return settings()
   if($('send').disabled)return
-  const text=box.value, dest=selected
+  const text=box.value, dest=draftKey()
   $('send').disabled=true
   box.value=''
   resize()
   thread.scrollTop=thread.scrollHeight
   if(!await request('send',{text})) {
-    if(selected===dest&&!box.value){box.value=text; resize()}
+    if(draftKey()===dest&&!box.value){box.value=text; resize()}
     else if(!drafts.get(dest))drafts.set(dest,text)
   }
   box.focus()
@@ -394,13 +403,17 @@ $('services').onclick=async()=>{
 // The sidebar uses the same host, model and account state as the composer.
 window.viviWorkspace={
   locale:ui.index,
-  local:()=>!!current?.configured && (selected==='Local'||selected?.startsWith('linked-')||['Mesh','Zen'].includes(selected)),
+  local:()=>!!current?.configured && (selected==='Local'||selected?.startsWith('linked-')&&current.canOpenChat===true||['Mesh','Zen'].includes(selected)),
   ready:()=>!!current&&!current.busy&&!current.paused,
   rows:()=>current?.chats||[],
   async open(id){
     if(!this.ready()||!this.local())return
     const dest=selected
-    if(await request('openChat',{id}) && selected===dest){
+    box.readOnly=true
+    $('send').disabled=true
+    let opened
+    try{opened=await request('openChat',{id})}finally{box.readOnly=false;resize()}
+    if(opened && selected===dest){
       box.focus()
       thread.scrollTop=thread.scrollHeight
       return true
