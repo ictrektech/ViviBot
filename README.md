@@ -143,3 +143,9 @@ VOS · Services shows the active local model and external connection settings. A
 In desktop ViviBot → Apps → Connectors → Public tools, choose Microsoft Learn, DeepWiki, Context7, Cloudflare Docs or grep.app. Check the HTTPS address, verify, then preview tools and confirm your query. No OpenBot account or token is required. Only these exact public URLs can use synthetic proxy DNS without a token. Custom servers still require a public address. Removing a local connection stops further calls through it. The public API is unchanged.
 
 在桌面版 ViviBot → 应用 → 连接器 → 免登录工具，选择 Microsoft Learn、DeepWiki、Context7、Cloudflare Docs 或 grep.app。核对 HTTPS 地址并验证，预览工具后确认要发送的查询。无需 OpenBot 账户或令牌。仅这五个固定地址在不带令牌时允许使用代理合成的地址。自定义服务器仍需公网地址。断开本机连接后无法再通过该连接调用。公共 API 不变。
+
+### ViviBot · Streaming replies / 流式回复
+
+ViviBot displays incoming answer text while a supported chat model is generating. Tool calls and reasoning can delay the first words. When a service provides only finished messages, ViviBot shows the final answer when available. Check the original conversation before resending interrupted work.
+
+支持流式输出的模型会在 ViviBot 对话中逐段显示正文。思考或调用工具期间可能暂时没有正文。仅提供完整消息的服务会在生成结束后显示结果。连接中断时请先检查原会话，避免重复发送。

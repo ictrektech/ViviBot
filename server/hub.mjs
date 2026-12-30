@@ -47,7 +47,12 @@ export function hub(file,origins,fetcher=fetch) {
     return device || fail(401)
   }
   async function execute(owner,id,config,text){
-    let state={}
+    let state={},last=0
+    const progress=value=>{
+      if(Date.now()-last<100||signal.aborted||!allowed())return
+      last=Date.now()
+      run("UPDATE jobs SET output=? WHERE owner=? AND id=? AND status='working'",value.slice(0,64000),owner,id)
+    }
     const signal=AbortSignal.timeout(600000)
     const allowed=()=>(Object.hasOwn(endpoints,config.engine)||origins.includes(config.origin))&&!!get('SELECT 1 FROM links WHERE owner=? AND engine=? AND config=?',owner,config.engine,JSON.stringify(config))
     try {
@@ -57,7 +62,7 @@ export function hub(file,origins,fetcher=fetch) {
         : []
       do {
         state=Object.hasOwn(endpoints,config.engine)
-          ? await complete(config,[...history,{user:true,text}],allowed,signal,fetcher)
+          ? await complete(config,[...history,{user:true,text}],allowed,signal,fetcher,progress)
           : await exchange(config,state,text,allowed,signal,fetcher)
         text=undefined
         if(!allowed())return

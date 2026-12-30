@@ -103,7 +103,7 @@ struct Client {
     let config: Connection
     static let session = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
     var transport:URLSession = Client.session
-    func call(_ path:String,_ body:Object? = nil, publicRequest:Bool = false) async throws -> Object {
+    func call(_ path:String,_ body:Object? = nil, publicRequest:Bool = false, progress:(@MainActor (String)->Void)? = nil) async throws -> Object {
         try config.check(engine)
         guard let url = URL(string:config.origin+path) else {throw Failure.invalid}
         var request = URLRequest(url:url,timeoutInterval:60)
@@ -134,6 +134,32 @@ struct Client {
         }
         guard (200..<300).contains(http.statusCode) else {throw Failure.http(http.statusCode)}
         let limit=path.hasSuffix("/content") ? 9*1024*1024 : 4_000_000
+        if body?["stream"] as? Bool == true && http.mimeType == "text/event-stream" {
+            var reply="", count=0, finished=false
+            var last=Date.distantPast
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                count += line.utf8.count
+                guard count <= limit else {throw Failure.invalid}
+                guard line.hasPrefix("data:") else {continue}
+                let raw=line.dropFirst(5).trimmingCharacters(in:.whitespaces)
+                if raw=="[DONE]" {finished=true;break}
+                if raw.isEmpty {continue}
+                guard let frame=try JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Object,
+                      frame["error"] == nil else {throw Failure.unknown}
+                guard let choice=(frame["choices"] as? [Object])?.first else {continue}
+                if choice["finish_reason"] is String {finished=true}
+                if let part=(choice["delta"] as? Object)?["content"] as? String,!part.isEmpty {
+                    reply+=part
+                    if Date().timeIntervalSince(last) >= 0.06 {
+                        await progress?(reply)
+                        last=Date()
+                    }
+                }
+            }
+            guard finished,!reply.isEmpty else {throw Failure.unknown}
+            return ["choices":[["message":["content":reply]]]]
+        }
         var data=Data()
         for try await byte in bytes {
             guard data.count < limit else {throw Failure.invalid}
@@ -148,7 +174,7 @@ struct Client {
         guard engine == .mesh || engine == .zen else {throw Failure.invalid}
         var query = config
         query.target = "catalogue"
-        let catalog = try await Client(engine:engine,config:query).call(modelBase+"/models",publicRequest:engine == .zen)
+        let catalog = try await Client(engine:engine,config:query,transport:transport).call(modelBase+"/models",publicRequest:engine == .zen)
         guard let rows = catalog["data"] as? [Object] else {throw Failure.unknown}
         return rows.compactMap { row in
             guard let id=row["id"] as? String, !id.isEmpty, id.count <= 500 else {return nil}
@@ -162,7 +188,7 @@ struct Client {
             return id
         }
     }
-    func send(_ text:String, lines:[Line], previous:String?) async throws -> (String,String?) {
+    func send(_ text:String, lines:[Line], previous:String?, progress:(@MainActor (String)->Void)? = nil) async throws -> (String,String?) {
         let target=config.target
         let start:Object
         let base:String
@@ -171,7 +197,7 @@ struct Client {
             base=modelBase
             guard try await availableModels().contains(target) else {throw Failure.unavailable}
             let messages=lines.suffix(11).map{["role":$0.mine ? "user":"assistant","content":$0.text]}
-            let data=try await call(base+"/chat/completions",["model":target,"messages":messages])
+            let data=try await call(base+"/chat/completions",["model":target,"messages":messages,"stream":true],progress:progress)
             guard let msg=(data["choices"] as? [Object])?.first?["message"] as? Object,let reply=msg["content"] as? String else {throw Failure.unknown}
             return (reply,nil)
         case .openBot:
@@ -186,7 +212,7 @@ struct Client {
             if target.hasPrefix("scheduler/") {
                 guard try await vosOptions()[target] != nil else {throw Failure.unavailable}
                 let messages=lines.suffix(11).map{["role":$0.mine ? "user":"assistant","content":$0.text]}
-                let result=try await call(Self.scheduler+"v1/chat/completions",["model":String(target.dropFirst(10)),"messages":messages,"stream":false,"max_tokens":2048])
+                let result=try await call(Self.scheduler+"v1/chat/completions",["model":String(target.dropFirst(10)),"messages":messages,"stream":true,"max_tokens":2048],progress:progress)
                 guard let message=(result["choices"] as? [Object])?.first?["message"] as? Object,
                       let reply=message["content"] as? String,!reply.isEmpty else {throw Failure.unknown}
                 return (reply,nil)
@@ -195,8 +221,9 @@ struct Client {
             start=try await call(base,["text":text,"device":target,"requestId":UUID().uuidString])
         }
         guard let id=start["id"] as? String,Connection.valid(id) else {throw Failure.unknown}
-        for _ in 0..<150 {
-            try await Task.sleep(for:.seconds(2))
+        let interval = engine == .vos ? 500 : 2000
+        for _ in 0..<(300000 / interval) {
+            try await Task.sleep(for:.milliseconds(interval))
             switch engine {
             case .openBot:
                 let data=try await call(base+"?after="+id+(config.botId.isEmpty ? "" : "&botId="+config.botId))
@@ -204,12 +231,16 @@ struct Client {
                 let replies=rows.reversed().prefix { $0["role"] as? String == "bot" }
                 if !rows.isEmpty && replies.isEmpty { throw Failure.unknown }
                 if replies.contains(where:{$0["status"] as? String=="failed"}) {throw Failure.unknown}
+                let partial=replies.compactMap{$0["text"] as? String}.joined(separator:"\n")
+                if !partial.isEmpty {await progress?(partial)}
                 if !replies.isEmpty && replies.allSatisfy({$0["status"] as? String=="completed"}) {
                     return (replies.compactMap{$0["text"] as? String}.joined(separator:"\n"),nil)
                 }
             default:
                 let row=try await call(base+"/"+id)
                 switch row["status"] as? String {
+                case "working":
+                    if let output=row["output"] as? String,!output.isEmpty {await progress?(output)}
                 case "completed","needs_input":
                     let result=[row["output"],row["question"]].compactMap{$0 as? String}.joined(separator:"\n")
                     if !result.isEmpty {return (result,id)}

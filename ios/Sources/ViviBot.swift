@@ -18,12 +18,13 @@ struct Mascot: View {
 }
 @MainActor private final class Room: ObservableObject {
     @Published var lines:[Line]=[]
+    @Published var partial=""
     @Published var draft=""
     @Published var notice=""
     @Published var job:Task<Void,Never>?
     var previous:String?
     @Published var unreachable=false
-    func reset() { unreachable=false;previous=nil; lines=[]; notice=""; draft="" }
+    func reset() { job?.cancel(); partial=""; unreachable=false;previous=nil; lines=[]; notice=""; draft="" }
     func send(_ engine:Endpoint,_ config:Connection) {
         let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty, text.utf16.count<=16000, job==nil else {return}
@@ -32,9 +33,11 @@ struct Mascot: View {
         notice=""
         unreachable=false
         job=Task{
-            defer { job=nil }
+            defer { partial=""; job=nil }
             do {
-                let (reply,id)=try await Client(engine:engine,config:config).send(text,lines:lines,previous:previous)
+                let (reply,id)=try await Client(engine:engine,config:config).send(text,lines:lines,previous:previous) { value in
+                    if !Task.isCancelled { self.partial=value }
+                }
                 try Task.checkCancellation()
                 previous=id
                 lines.append(Line(mine:false,text:reply))
@@ -186,12 +189,16 @@ private struct Conversation:View {
                                 .padding(line.mine ? .leading:.trailing,40)
                                 .frame(maxWidth:.infinity,alignment:line.mine ? .trailing:.leading)
                         }
-                        if room.job != nil { HStack { ProgressView();Text(t("Waiting for a reply","等待回复"));Button(t("Stop waiting","停止等待")){room.job?.cancel()} }.font(.footnote) }
+                        if !room.partial.isEmpty {
+                            Text(room.partial).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                        }
+                        if room.job != nil { HStack { ProgressView();if room.partial.isEmpty { Text(t("Waiting for a reply","等待回复")) };Button(t("Stop waiting","停止等待")){room.job?.cancel()} }.font(.footnote) }
                         if !room.notice.isEmpty {Text(room.notice).font(.footnote).foregroundStyle(.secondary)}
                         Color.clear.frame(height:1).id("end")
                     }.frame(maxWidth:900).padding().frame(maxWidth:.infinity)
                 }.scrollDismissesKeyboard(.interactively)
                  .onChange(of:room.lines.count,initial:true){_,_ in if !room.lines.isEmpty {proxy.scrollTo("end",anchor:.bottom)}}
+                 .onChange(of:room.partial){_,value in if !value.isEmpty {proxy.scrollTo("end",anchor:.bottom)}}
                  .onChange(of:room.notice){_,_ in if !room.lines.isEmpty {proxy.scrollTo("end",anchor:.bottom)}}
             }
             }

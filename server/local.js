@@ -237,6 +237,10 @@ const localChat=(()=>{
           const msg=frame.payload?.payload??frame.payload??frame
           const info=msg.data??msg.properties
           if(info?.sessionID!==a.session||typeof info.delta!=='string')return
+          if(msg.type==='session.reasoning.delta'&&!partial){
+            $('status').textContent=t('Thinking…','思考中…')
+            return
+          }
           if(msg.type!=='session.text.delta'&&!(msg.type==='message.part.delta'&&info.field==='text'&&info.partID?.includes(':text:')))return
           if(old.has(info.assistantMessageID??info.messageID))return
           partial+=info.delta
@@ -255,7 +259,7 @@ const localChat=(()=>{
         if(turn.some(x=>x.type==='user'))throw Error()
         const reply=turn.filter(x=>x.type==='assistant').flatMap(x=>x.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
         if(turn.some(x=>x.type==='idle'))return reply
-        if(reply&&reply.length>partial.length&&socket?.readyState!==1)progress(reply)
+        if(reply&&reply.length>partial.length)progress(reply)
       }
       throw Error()
     }finally{submitted=false;stop();a.controller.signal.removeEventListener('abort',stop)}
@@ -274,6 +278,7 @@ const localChat=(()=>{
       if(live!==a||!value)return
       const thread=$('thread')
       const follow=thread.scrollHeight-thread.scrollTop-thread.clientHeight<64
+      if(!answer)$('status').textContent=t('Working…','处理中…')
       answer??=bubble('')
       if(window.viviMarkdown)window.viviMarkdown(answer,value,streaming)
       else answer.textContent=value

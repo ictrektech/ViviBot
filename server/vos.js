@@ -62,14 +62,14 @@ async function refresh(){
       if(!text)continue
       const bubble=document.createElement('article')
       if(mine)bubble.className='user'
-      if(!mine&&window.viviMarkdown)window.viviMarkdown(bubble,text)
+      if(!mine&&window.viviMarkdown)window.viviMarkdown(bubble,text,row.status==='working')
       else bubble.textContent=text
       thread.append(bubble)
     }
   }
   if(!own.length)thread.append(ui.welcome())
   if(bottom)thread.scrollTop=thread.scrollHeight
-  if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},2500)
+  if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},400)
 }
 let selected=$('engine').value
 const resetChats=installConversationPicker(data=>api('conversations','POST',data),

@@ -52,3 +52,33 @@ test('paired devices use VOS key without receiving it, history stays with connec
   assert.deepEqual(r(a,'GET','tasks').tasks,[])
   h.close()
 })
+
+test('a split UTF-8 stream reaches the active chat before the response ends',async()=>{
+  const engine='Mesh'
+  let stream,requests=0,record={config,history:[],state:{}}
+  const api=controller({load:()=>structuredClone(record),save:(_,value)=>{record=structuredClone(value)},allowed:()=>true,notify(){},
+    transport:async(url,opts)=>{
+      if(!opts.body)return transport(url,opts)
+      assert.equal(JSON.parse(opts.body).stream,true)
+      requests++
+      return new Response(new ReadableStream({start(s){stream=s}}),{headers:{'content-type':'text/event-stream'}})
+    }})
+  const view=()=>api.request('view',{engine})
+  api.request('send',{engine,text:'hi'})
+  await new Promise(resolve=>setImmediate(resolve))
+  const frame=Buffer.from('data: {"choices":[{"delta":{"content":"你好"}}]}\r\n\r\n')
+  const pos=frame.indexOf('你')+1
+  stream.enqueue(frame.subarray(0,pos))
+  stream.enqueue(frame.subarray(pos))
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(view().partial,'你好')
+  assert.equal(view().busy,true)
+  assert.equal(record.history.at(-1).text,'')
+  stream.enqueue(Buffer.from('data: {"choices":[{"delta":{"content":"!"}}]}\n\ndata: [DONE]\n\n'))
+  stream.close()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(view().history.at(-1).text,'你好!')
+  assert.equal(view().partial,undefined)
+  assert.equal(view().busy,false)
+  assert.equal(requests,1)
+})
