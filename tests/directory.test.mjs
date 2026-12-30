@@ -66,3 +66,39 @@ test('Console consent, lease, refresh and removal',async()=>{
   assert.equal(db.get('Console'),null)
   assert.deepEqual(calls.slice(-4),['POST/oauth/token','POST/api/v1/vivi/instances/pi/heartbeat','POST/api/v1/vivi/instances/pi/offline','DELETE/api/v1/vivi/instances/pi'])
 })
+
+import {linked} from '../desktop/linked.mjs'
+test('linked hosts revalidate the account and model before a prompt',async()=>{
+ const host={origin:'https://nas.example.org',name:'Office',id:1,username:'user',sessionSuffix:'1'}
+ let models=[{kind:'chat',qualified:'node/chat',endpoints:['chat_completions']}]
+ let sent=0
+ const accounts=()=>({loadHosts:async()=>[host],platformToken:async()=> 'example',hostSession:()=>({
+   async fetch(url,options){
+     assert.equal(options.headers.authorization,'Bearer example')
+     assert.equal(options.redirect,'error')
+     if(url.endsWith('/status'))return Response.json({links:[]})
+     if(url.endsWith('/models'))return Response.json({data:{models}})
+     const input=JSON.parse(options.body)
+     assert.equal(input.model,'node/chat')
+     assert.equal(input.messages.at(-1).content,'Hello')
+     sent++
+     return Response.json({choices:[{message:{content:'answer'}}]})
+   }
+ })})
+ const records=new Map()
+ const api=linked({accounts,allowed:()=>true,notify:()=>{},load:k=>records.get(k),save:(k,v)=>records.set(k,v)})
+ const [{id}]=await api('hosts')
+ const [{name:engine}]=await api('catalogue',{id})
+ async function send(){
+   api('send',{engine,text:'Hello'})
+   for(let n=0;n<50&&api('view',{engine}).busy;n++)await new Promise(r=>setTimeout(r,5))
+   return api('view',{engine})
+ }
+ assert.equal((await send()).history.at(-1).text,'answer')
+ models=[]
+ assert.ok((await send()).error)
+ host.sessionSuffix='2'
+ assert.notEqual((await api('hosts'))[0].id,id)
+ await assert.rejects(api('catalogue',{id}),/removed/)
+ assert.equal(sent,1)
+})

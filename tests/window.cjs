@@ -8,8 +8,8 @@ const assert=require('node:assert/strict')
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
  await page.addInitScript(()=>{
-   window.watchBot=()=>{}
-   window.viviBot=async(op,data)=>op==='conversations'?{items:[{id:'thread',name:'Work',botId:'bot'}]}:op==='context'?'User — test':op==='models'?['vos:abc:provider/chat']:({engine:data.engine,configured:data.engine==='Local',history:op==='send'?[{user:true,text:data.text},{text:'answer'}]:[]})
+   window.watchBot=(_,language)=>{window.changeLanguage=language}
+   window.viviBot=async(op,data)=>op==='hosts'?[{label:'NAS · A',id:'a'},{label:'NAS · B',id:'b'}]:op==='catalogue'?[{label:'Sample model',name:'linked-'+data.id}]:op==='conversations'?{items:[{id:'thread',name:'Work',botId:'bot'}]}:op==='context'?'User — test':op==='models'?['vos:abc:provider/chat']:({engine:data.engine,configured:data.engine==='Local',history:op==='send'?[{user:true,text:data.text},{text:'answer'}]:[]})
  })
  await page.goto('file://'+process.cwd()+'/desktop/chat.html?host=ViviPI&locale=zh')
  await page.click('#context')
@@ -19,6 +19,12 @@ const assert=require('node:assert/strict')
  await page.press('#message','Enter')
  await page.getByText('answer').waitFor()
  await page.fill('#message','saved')
+ for(const [lang,label] of [['en','Run on'],['ja','実行先'],['ko','실행 위치'],['zh-TW','執行位置'],['ru','Запуск'],['fr','Exécution'],['zh-CN','运行位置']]){
+   await page.evaluate(tag=>window.changeLanguage(tag),lang)
+   await page.waitForFunction(()=>!document.querySelector('#settings').disabled)
+   assert.equal(await page.textContent('#sourceLabel'),label)
+   assert.equal(await page.inputValue('#message'),'saved')
+ }
  await page.selectOption('#route','direct')
  assert.equal(await page.inputValue('#engine'),'OpenBot')
  {
@@ -36,8 +42,14 @@ const assert=require('node:assert/strict')
    assert.ok(await page.isHidden('#chatList'))
    await page.click('#cancel')
  }
+ await page.selectOption('#route','nas-a')
+ await page.selectOption('#choice','linked-a')
+ await page.fill('#message','private draft')
+ await page.selectOption('#route','nas-b')
+ await page.selectOption('#choice','linked-b')
+ assert.equal(await page.inputValue('#message'),'')
  await page.selectOption('#route','VOS')
- await page.click('#settings')
+ await page.getByText('高级 · 使用设备令牌配对').click()
  assert.equal(await page.inputValue('#target'),'OpenBot')
  await page.click('#cancel')
  await page.selectOption('#engine','Mesh')
@@ -50,11 +62,12 @@ const assert=require('node:assert/strict')
  await page.click('#models')
  assert.equal(await page.inputValue('#target'),'vos:abc:provider/chat')
  await page.click('#save')
- await page.locator('dialog').waitFor({state:'hidden'})
+ await page.locator('#panel').waitFor({state:'hidden'})
  await page.selectOption('#route','Local')
  assert.equal(await page.inputValue('#message'),'saved')
  for(const width of [390,980]){
   await page.setViewportSize({width,height:640})
+  await page.screenshot({path:'window-'+width+'.png'})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  }
  assert.deepEqual(errors,[])

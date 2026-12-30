@@ -25,3 +25,13 @@ Open Settings → Console to list your account's devices (iOS read-only during s
 Open ViviBot in the VOS App Drawer. Authorize OpenChamber (default), then select a project and model. If needed, confirm creation of a ViviBot workspace. Review tool requests in the corresponding OpenChamber session. For chat only, choose V-Scheduler and an authorized chat model. Changing project or model or reconnecting resets the visible chat. Models may incur charges. Failures never trigger automatic forwarding.
 
 These page-only routes require the current VOS identity. The paired-device API is unchanged. See [Guide and API](server/guide.html).
+
+## Accounts and models
+
+Choose OpenChamber or V-Scheduler under Service and pick a Model. OpenChamber uses the selected project's tools and permissions. V-Scheduler offers chat only. Retry failed connections or explicitly switch services. Go to Connectors → Connect, grant access on the provider page, then return to verify and refresh. Reconnect revoked accounts. Ask your administrator about organization-only apps.
+
+Desktop **Run on** lists saved VOS hosts by account. Manage hosts uses the existing VOS login. Choose a model after selecting the host. On iOS use the HTTPS origin with a trusted certificate, VOS username and password, then load models and save a choice. Only the session credential is kept in Keychain. Sign in again on expiry. Advanced pairing can only use saved ViviBot services. Console discovery depends on the platform API.
+
+在「服务」中选择 OpenChamber 或 V-Scheduler，在「模型」中明确选择要使用的模型。前者可按项目权限使用工具，后者仅对话。连接失败时点击重试或主动切换服务。选择「连接器」→ 连接，在服务商页面授权，返回后验证并刷新。已撤销的授权需重新连接。组织专用应用请联系组织管理员。
+
+桌面端「运行位置」直接列出侧边栏已保存的 VOS 主机和账号。「管理主机」沿用 VOS 登录。iOS 填写证书受信任的 NAS HTTPS 地址和 VOS 账号密码，登录并加载模型，选择后保存。钥匙串仅保存会话凭据，过期后重新登录。高级配对仅使用已配置的 ViviBot 服务。Console 设备发现依赖平台接口。

@@ -10,7 +10,7 @@ const localChat=(()=>{
     old?.controller.abort()
     old?.detach?.()
     old?.frame?.remove()
-    $('local').hidden=true
+    $('local').hidden=$('project').hidden=true
     $('settings').disabled=false
     $('settings').ariaLabel=t('Settings','设置')
     $('status').textContent=''
@@ -18,7 +18,7 @@ const localChat=(()=>{
   function change(){
     live.messages=[]
     live.session=null
-    $('thread').replaceChildren()
+    $('thread').replaceChildren(ui.welcome())
     $('send').disabled=!$('model').value
     $('status').textContent=live.agent?t('OpenChamber tools and permissions apply.','使用 OpenChamber 的工具和权限。'):t('Chat only · V-Scheduler','仅对话 · V-Scheduler')
   }
@@ -26,6 +26,7 @@ const localChat=(()=>{
     const item=document.createElement('article')
     if(mine)item.className='user'
     item.textContent=text
+    $('welcome')?.remove()
     $('thread').append(item)
     $('thread').scrollTop=$('thread').scrollHeight
   }
@@ -38,6 +39,7 @@ const localChat=(()=>{
     if(!subject)throw Error('401')
     const apps=platform.apps
     const page=(await apps.list()).find(app=>app.appId===appId)?.pages.find(p=>p.pageId===pageId)
+    if(!page)throw Error('missing')
     const entry=new URL(page.iframeSrc,location.origin)
     if(entry.origin!==location.origin||entry.pathname!=='/app/'+appId+'/'||live!==a)throw Error()
     const frame=a.frame=document.createElement('iframe')
@@ -102,7 +104,11 @@ const localChat=(()=>{
     $('send').disabled=true
     $('settings').ariaLabel=$('reload').ariaLabel=t('Reconnect and start a new chat','重新连接并开始新对话')
     $('status').textContent=t('Connecting… Check VOS authorization.','连接中，请留意 VOS 授权提示。')
-    $('model').replaceChildren()
+    $('local').hidden=false
+    $('project').hidden=true
+    $('model').disabled=true
+    $('model').replaceChildren(new Option(t('Loading…','加载中…'),''))
+    $('thread').append(ui.welcome())
     $('project').replaceChildren()
     try{
       if(!token||token.startsWith('vb_'))throw Error('401')
@@ -117,13 +123,29 @@ const localChat=(()=>{
       if(!a.models.length)throw Error('empty')
       $('project').hidden=!a.agent
       for(const p of a.projects||[])$('project').add(new Option(p.label||p.path,p.id))
-      $('model').add(new Option(t('Choose model','选择模型'),''))
+      $('model').disabled=false
+      $('model').replaceChildren(new Option(t('Choose model','选择模型'),''))
       a.models.forEach((m,i)=>$('model').add(new Option(a.agent?m.providerID+' / '+m.modelID:m.qualified,String(i))))
       $('local').hidden=false
       change()
     }catch(e){
       if(live!==a)return
       close()
+      $('local').hidden=false
+      $('project').hidden=true
+      $('model').replaceChildren(new Option(t('Connection failed','连接失败'),''))
+      const card=document.createElement('div')
+      card.className='empty'
+      const title=document.createElement('strong')
+      title.textContent=name+' · '+t('Connection failed','连接失败')
+      card.append(title)
+      for(const label of [ui.say('retry'),name==='OpenChamber'?'V-Scheduler':'OpenChamber']){
+        const b=document.createElement('button')
+        b.textContent=label
+        b.onclick=()=>{if(b===title.nextSibling)$('reload').click();else{$('engine').value=label;$('engine').onchange()}}
+        card.append(b)
+      }
+      $('thread').replaceChildren(card)
       $('status').textContent=e.message==='project'?t('Create a project in OpenChamber, then reconnect.','请先在 OpenChamber 创建项目，再重新连接。'):
         e.message==='empty'?t('No chat models available','暂无可用对话模型'):name+t(' unavailable. Check installation and VOS permissions, then reconnect.',' 无法连接，请检查安装和 VOS 授权后重新连接。')
     }

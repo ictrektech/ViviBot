@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id)
-const t=(en,zh)=>(document.documentElement.lang||'en').startsWith('zh')?zh:en
+const t=translate
 document.documentElement.lang=navigator.language
 let token='',current,seq=0
 const drafts=new Map()
@@ -17,10 +17,14 @@ function report(e){
 function action(id,fn){$(id).onclick=()=>Promise.resolve().then(fn).catch(report)}
 async function refresh(){
   const n=++seq, engine=$('engine').value
+  $('cloudModel').hidden=true
   if(localChat.active(engine))return localChat.connect(engine,token)
   const [status,{tasks}]=await Promise.all([api('status'),api('tasks')])
   if(n!==seq)return
   current=status
+  $('cloudModel').hidden=engine==='OpenBot'
+  $('cloudModel').textContent=t('Model','模型')+' · '+(status.links.find(r=>r.engine===engine)?.target||t('Choose model','选择模型'))
+  $('cloudModel').onclick=()=>$('settings').click()
   const own=tasks.filter(r=>r.engine===engine).reverse()
   const connected=status.links.some(r=>r.engine===engine)
   const waiting=own.some(r=>r.status==='working')
@@ -39,6 +43,7 @@ async function refresh(){
       thread.append(bubble)
     }
   }
+  if(!own.length)thread.append(ui.welcome())
   if(bottom)thread.scrollTop=thread.scrollHeight
   if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},2500)
 }
@@ -69,7 +74,7 @@ $('message').onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('composer').requestSubmit()}
 }
 action('settings',()=>{
-  if(localChat.active(selected))return refresh()
+  if(localChat.active(selected))return devices()
   if(!current)return
   const config=current.links.find(row=>row.engine===selected)
   $('services').hidden=selected!=='OpenBot'
@@ -137,6 +142,12 @@ action('pair',async()=>{
 })
 action('done',()=>$('devices').close())
 $('devices').onclose=()=>{$('issued').value='';$('issued').hidden=true}
+function localize(){
+ui.labels()
+$('services').textContent=t('Refresh my OpenBot services','刷新我的 OpenBot 服务')
+$('createKey').textContent=t('Sign in with Console and create a Token Mesh key','使用 Console 登录并创建 Token Mesh 密钥')
+$('model').ariaLabel=t('Model','模型')
+$('project').ariaLabel=t('Project','项目')
 $('manage').ariaLabel=t('Devices','设备')
 $('settings').ariaLabel=t('Settings','设置')
 $('pair').textContent=t('Authorize device for 90 days','授权设备 90 天')
@@ -149,6 +160,13 @@ $('save').textContent=t('Save','保存')
 $('cancel').textContent=t('Cancel','取消')
 $('message').placeholder=t('Message','发送消息')
 $('send').ariaLabel=t('Send','发送')
+$('models').textContent=t('Load models','加载模型')
+$('guide').textContent=t('Guide and API','使用说明与 API')
+quote.textContent=t('Quote current conversation','引用当前对话')
+for(const [id,en,zh] of deviceLabels)$(id).textContent=t(en,zh)
+const first=$('model').options[0]
+if(first&&!first.value)first.text=$('model').disabled?t('Connection failed','连接失败'):t('Choose model','选择模型')
+}
 $('send').disabled=true
 $('engine').disabled=true
 authorizeViviBot().then(value=>{token=value;$('engine').disabled=false;return refresh()}).catch(report)
@@ -231,7 +249,8 @@ async function platform(path,method='GET'){
   if(response.status===204)return {}
   return response.json()
 }
-for(const [id,en,zh,method] of [['discover','Refresh Console devices','刷新 Console 设备','GET'],['publish','Share this service with my account','向我的账号登记本服务','PUT'],['unpublish','Stop sharing','取消登记','DELETE']]){
+const deviceLabels=[['discover','Refresh Console devices','刷新 Console 设备','GET'],['publish','Share this service with my account','向我的账号登记本服务','PUT'],['unpublish','Stop sharing','取消登记','DELETE']]
+for(const [id,en,zh,method] of deviceLabels){
   $(id).textContent=t(en,zh)
   $(id).onclick=async()=>{
     const area=$('directory')
@@ -260,3 +279,37 @@ for(const [id,en,zh,method] of [['discover','Refresh Console devices','刷新 Co
     finally{for(const key of ['discover','publish','unpublish'])$(key).disabled=false}
   }
 }
+
+localize()
+async function observeLocale(){
+  for(let i=0;i<60;i++){
+    const platform=[window.vos_platform,window.vosPlatform].find(p=>p?.getState)
+    if(platform?.getState){
+      let changed=false
+      function apply(tag){
+        if(!tag||tag===document.documentElement.lang)return
+        const status=$('status')
+        const old=status.textContent
+        const match=Object.keys(terms).find(k=>k===old||terms[k].split('|').includes(old))
+        document.documentElement.lang=tag
+        localize()
+        if(match&&ui.index()!==1)status.textContent=t(match,match)
+        const failed=$('thread').querySelector('.empty strong')
+        if(failed&&localChat.active(selected)){
+          failed.textContent=selected+' · '+t('Connection failed','连接失败')
+          failed.nextElementSibling.textContent=ui.say('retry')
+          status.textContent=selected+t(' unavailable. Check installation and VOS permissions, then reconnect.',' 无法连接，请检查安装和 VOS 授权后重新连接。')
+        }
+        if(!localChat.active(selected))refresh().catch(report)
+        else if(!$('model').disabled&&$('model').options.length&&!$('thread').querySelector('article'))
+          status.textContent=selected==='OpenChamber'?t('OpenChamber tools and permissions apply.','使用 OpenChamber 的工具和权限。'):t('Chat only · V-Scheduler','仅对话 · V-Scheduler')
+      }
+      platform.broadcast?.on?.('locale-change',event=>{changed=true;apply(event.locale)})
+      const state=await platform.getState()
+      if(!changed)apply(state.locale)
+      return
+    }
+    await new Promise(resolve=>setTimeout(resolve,100))
+  }
+}
+observeLocale().catch(()=>{})

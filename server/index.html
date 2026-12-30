@@ -2,13 +2,12 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ViviBot</title><link rel="stylesheet" href="chat.css"></head>
+<title>ViviBot</title><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="picker.css"></head>
 <body>
-<header>
-<img src="mascot.png" alt="" width="52" height="52">
-<select id="engine"><option>OpenChamber</option><option>V-Scheduler</option><option>OpenBot</option><option value="Mesh">Token Mesh</option><option value="Zen">OpenCode</option></select>
-<button id="manage">☰</button><button id="settings" aria-label="Settings"><svg width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.65" stroke-linecap="round"><path d="M3 6h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="6" r="3"/><circle cx="16" cy="17" r="3"/></svg></button>
-<div id="local" hidden><select id="project" hidden></select><select id="model"></select><button id="reload">↻</button></div></header>
+<header><div class="topbar"><strong class="brand"><img src="mascot.png" alt="">ViviBot</strong>
+<button id="connectors"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m14 9 3-3M18 13l3-3M5 19l4-4M7 13l5-5 6 6-5 5zM3 21l2-2"/></svg><span id="connectorLabel"></span></button><button id="manage">☰</button><button id="settings" aria-label="Settings"><svg width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.65" stroke-linecap="round"><path d="M3 6h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="6" r="3"/><circle cx="16" cy="17" r="3"/></svg></button></div><div class="toolbar"><div class="control"><label id="sourceLabel" for="engine"></label><select id="engine"><option>OpenChamber</option><option>V-Scheduler</option><option>OpenBot</option><option value="Mesh">Token Mesh</option><option value="Zen">OpenCode</option></select></div><div id="local" hidden class="control"><label id="modelLabel" for="model"></label><select id="model"></select><button id="reload">↻</button></div>
+<div class="control"><label id="projectLabel" for="project"></label><select id="project" hidden></select></div><button id="cloudModel" hidden></button></div></header>
+<dialog id="catalog"><h2></h2><p></p><div id="apps"></div><button id="syncApps"></button><button id="closeApps"></button></dialog>
 <main id="thread" role="log"></main>
 <footer>
 <button id="context" type="button" hidden></button><div id="status" role="status"></div>
@@ -33,5 +32,5 @@
 <dialog id="devices"><h2>ViviBot</h2><button id="discover"></button><button id="publish"></button><button id="unpublish"></button>
 <div id="directory" role="status"></div><div id="paired"></div>
 <button id="pair"></button><p id="instructions"></p><input hidden readonly id="issued"><button id="done"></button></dialog>
-<script src="auth.js"></script><script src="local.js"></script><script src="vos.js"></script>
+<script src="interface.js"></script><script src="auth.js"></script><script src="local.js"></script><script src="vos.js"></script>
 </body></html>

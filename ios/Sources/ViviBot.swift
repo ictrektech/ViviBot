@@ -119,6 +119,12 @@ private struct Conversation:View {
     @Environment(\.colorScheme) var scheme
     var body:some View {
         VStack(spacing:8) {
+            if connected,let c=Connection.load(engine) {
+                Button {settings=true} label:{
+                    Label(t("Model or conversation · ","模型或对话 · ")+c.target.replacingOccurrences(of:"scheduler/",with:"V-Scheduler · "),systemImage:"chevron.up.chevron.down")
+                        .font(.subheadline).lineLimit(1).truncationMode(.middle)
+                }.disabled(room.job != nil).padding(.horizontal)
+            }
             ScrollViewReader { proxy in
                 GeometryReader { bounds in
                 ScrollView {
@@ -176,12 +182,14 @@ private struct Setup:View {
     @State var value=Connection(.vos)
     @State var error=""
     @State var confirm=false
+    @State var verified=false
     @State var ids:[String]=[]
     @State var loading=false
     var direct:Bool {engine == .mesh || engine == .zen}
     var credentials:Connection {
         var copy=value
-        if direct && copy.token.isEmpty {copy.token=Connection.load(engine)?.token ?? ""}
+        if copy.token.isEmpty, let saved=Connection.load(engine),
+           saved.origin == copy.origin, saved.org == copy.org {copy.token=saved.token}
         return copy
     }
     func refresh() {
@@ -217,19 +225,18 @@ private struct Setup:View {
                         Link(t("Sign in with Console and create an API key","使用 Console 登录并创建 API Key"),destination:URL(string:"https://token.ictrek.com/#/console/keys")!)
                         Text(t("Import a key here or create one per device. Model usage may incur charges.","可在多台设备导入同一把密钥，也可每台设备单独创建。模型调用可能产生费用。")).font(.footnote)
                     }
-                    if !direct {TextField("https://",text:$value.origin).keyboardType(.URL)}
-                    if engine == .openBot { TextField("Organization ID",text:$value.org); TextField(t("Bot ID (optional for groups)","Bot ID（群组可留空）"),text:$value.botId) }
+                    if !direct {TextField("https://",text:$value.origin).keyboardType(.URL).onChange(of:value.origin){_,_ in value.token="";verified=false}}
+                    if engine == .openBot { TextField(t("Organization ID","组织 ID"),text:$value.org).onChange(of:value.org){_,_ in value.target="";value.botId=""}; TextField(t("Bot ID (optional for groups)","Bot ID（群组可留空）"),text:$value.botId) }
                     if engine == .openBot {TextField(engine.targetLabel,text:$value.target)}
                     if engine == .vos {
-                        Picker(t("Run on VOS","在 VOS 上运行"),selection:$value.target){
-                            Text("OpenBot").tag("OpenBot")
-                            Text("Token Mesh").tag("Mesh")
-                            Text("OpenCode").tag("Zen")
-                        }
+                        VOSLogin(value:$value,ready:$verified)
+                    } else {
+                        SecureField("API Key",text:$value.token)
+                            .onChange(of:value.token){_,_ in ids=[];error=""}
                     }
-                    if engine == .openBot { ServiceList(config:value).id([value.origin,value.org,value.token]) }
-                    SecureField(engine == .vos ? t("Device token","设备令牌") : "API Key",text:$value.token)
-                        .onChange(of:value.token){_,_ in ids=[];error=""}
+                    if engine == .openBot {
+                        ServiceList(config:credentials,selection:$value).id([value.origin,value.org,value.token])
+                    }
                     if direct {
                         Button(t("Load chat models","加载对话模型")){refresh()}.disabled(loading)
                         if !ids.isEmpty {
@@ -254,11 +261,11 @@ private struct Setup:View {
                     while value.origin.hasSuffix("/"){value.origin.removeLast()}
                     do { try credentials.store(engine);changed();dismiss() }
                     catch {self.error=t("Check the HTTPS URL, ID and credentials.","请检查 HTTPS 地址、ID 和凭据。")}
-                }.disabled(direct && (loading || !ids.contains(value.target)))}
+                }.disabled(engine == .vos ? !verified : direct && (loading || !ids.contains(value.target)))}
              }.onAppear{
                 value=Connection.load(engine) ?? Connection(engine)
                 value.token=""
-                if engine == .vos && value.target.isEmpty {value.target="OpenBot"}
+
              }
              .confirmationDialog(t("Remove saved credentials?","移除已保存的凭据？"),isPresented:$confirm){
                 Button(t("Disconnect","断开连接"),role:.destructive){
@@ -267,5 +274,59 @@ private struct Setup:View {
                 }
              }
         }
+    }
+}
+
+private struct VOSLogin:View {
+    @Binding var value:Connection
+    @Binding var ready:Bool
+    @State private var username=""
+    @State private var password=""
+    @State private var options=[String:String]()
+    @State private var busy=false
+    @State private var notice=""
+    @State private var pairing=false
+    func connect() {
+        let origin=value.origin
+        let name=username, secret=password, token=value.token
+        busy=true;ready=false;notice="";options=[:]
+        Task {
+            defer {busy=false;password=""}
+            do {
+                var c=value
+                if !pairing {c=try await Client.login(origin:origin,username:name,password:secret)}
+                else if !token.hasPrefix("vb_") {throw Failure.invalid}
+                let rows=try await Client(engine:.vos,config:c).vosOptions()
+                guard origin==value.origin else {return}
+                value.token=c.token
+                options=rows
+                if rows[value.target]==nil {value.target=rows.keys.sorted().first ?? ""}
+                ready=true
+            } catch Failure.unavailable {notice=t("No accessible services. Check ViviBot links and V-Scheduler on your NAS.","没有可用服务，请检查 NAS 上的 ViviBot 连接和 V-Scheduler 权限。")}
+            catch {notice=t("Check your HTTPS address, trusted certificate and sign-in details.","请检查 HTTPS 地址、证书信任和登录信息。")}
+        }
+    }
+    var body:some View {
+        Group {
+            if pairing {SecureField(t("Device token","设备令牌"),text:$value.token)}
+            else {
+                TextField(t("VOS username","VOS 用户名"),text:$username).textContentType(.username)
+                SecureField(t("VOS password","VOS 密码"),text:$password).textContentType(.password)
+            }
+            Button(pairing ? t("Load services","加载服务"):t("Sign in and load models","登录并加载模型")){connect()}
+            if busy {ProgressView()}
+            if ready {
+                Picker(t("Model or service","模型或服务"),selection:$value.target){
+                    ForEach(options.keys.sorted(),id:\.self){id in Text(options[id] ?? id).tag(id)}
+                }.pickerStyle(.inline)
+            }
+            if !notice.isEmpty {Text(notice).font(.footnote)}
+            Button(pairing ? t("Use VOS account","使用 VOS 账号"):t("Advanced · Pair with device token","高级 · 使用设备令牌配对")){
+                pairing.toggle();value.token="";password="";ready=false;notice=""
+            }
+        }.disabled(busy)
+        .onChange(of:username){_,_ in ready=false}
+        .onChange(of:password){_,p in if !p.isEmpty {ready=false}}
+        .onChange(of:value.token){_,token in if pairing {ready=false}}
     }
 }

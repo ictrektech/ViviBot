@@ -39,7 +39,7 @@ const {randomUUID}=require('node:crypto')
   const page=await browser.newPage({locale:'zh-CN'})
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(10000)
-  await page.addInitScript(()=>{window.vos_platform={api:{v1000:{oauth2:{
+  await page.addInitScript(()=>{window.vos_platform={getState:async()=>({locale:'zh-CN'}),broadcast:{on:(event,fn)=>{if(event==='locale-change')window.lang=fn}},api:{v1000:{oauth2:{
    authorize:async({state})=>({state,code:'test'}),token:async()=>({access_token:'one'})
   }}}}})
   await page.addInitScript(()=>{
@@ -77,6 +77,15 @@ const {randomUUID}=require('node:crypto')
     if(name==='V-Scheduler')await page.selectOption('#engine',name)
     await page.selectOption('#model','0')
     assert.equal(await page.locator('#model option').count(),2)
+    if(name==='OpenChamber'){
+      await page.fill('#message','draft')
+      for(const [locale,label] of [['ja','モデル'],['fr','Modèle'],['ko','모델'],['ru','Модель'],['zh-TW','模型'],['en','Model'],['zh-CN','模型']]){
+        await page.evaluate(locale=>window.lang({locale}),locale)
+        assert.equal(await page.textContent('#modelLabel'),label)
+        assert.equal(await page.inputValue('#message'),'draft')
+        assert.equal(await page.inputValue('#model'),'0')
+      }
+    }
     await page.fill('#message','hello')
     await page.click('#send')
     await page.getByText(reply).waitFor()

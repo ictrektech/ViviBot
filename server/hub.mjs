@@ -1,4 +1,4 @@
-import {services} from '../desktop/directory.mjs'
+import {services,connectors} from '../desktop/directory.mjs'
 import {models,complete,endpoints} from '../desktop/models.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes,randomUUID } from 'node:crypto'
@@ -45,13 +45,13 @@ export function hub(file,origins,fetcher=fetch) {
     const {owner,id:device}=user
     if(!owner)fail(401)
     const admin=()=>{if(device)fail(403)}
-    if(method==='GET'&&path==='services'){
+    if((method==='GET'&&path==='services')||(method==='POST'&&path==='connectors')){
       admin()
       const link=get("SELECT config FROM links WHERE owner=? AND engine='OpenBot'",owner)
       if(!link)fail(404)
       const config=JSON.parse(link.config)
       if(!origins.includes(config.origin))fail(403)
-      return services(config,fetcher)
+      return path==='connectors'?connectors(config,body,fetcher):services(config,fetcher)
     }
     if(method==='GET'&&path==='status'){
       const links=all('SELECT engine,config FROM links WHERE owner=?',owner).map(r=>{

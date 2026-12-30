@@ -143,6 +143,14 @@ struct Client {
             guard (receipt["id"] as? String == messageId) || (receipt["id"] == nil && receipt["queued"] is Bool) else { throw Failure.unknown }
             start = ["id":messageId]
         case .vos:
+            if target.hasPrefix("scheduler/") {
+                guard try await vosOptions()[target] != nil else {throw Failure.unavailable}
+                let messages=lines.suffix(11).map{["role":$0.mine ? "user":"assistant","content":$0.text]}
+                let result=try await call(Self.scheduler+"v1/chat/completions",["model":String(target.dropFirst(10)),"messages":messages,"stream":false,"max_tokens":2048])
+                guard let message=(result["choices"] as? [Object])?.first?["message"] as? Object,
+                      let reply=message["content"] as? String,!reply.isEmpty else {throw Failure.unknown}
+                return (reply,nil)
+            }
             base="/app/com.ictrek.vivibot/api/tasks"
             start=try await call(base,["text":text,"device":target,"requestId":UUID().uuidString])
         }
@@ -172,5 +180,41 @@ struct Client {
             }
         }
         throw Failure.expired
+    }
+}
+
+extension Client {
+    static let scheduler="/api/com.ictrek.v-scheduler/"
+    static func login(origin:String, username:String, password:String) async throws -> Connection {
+        guard !username.isEmpty,!password.isEmpty else {throw Failure.invalid}
+        var c=Connection(.vos)
+        c.origin=origin;c.token="login"
+        let result=try await Client(engine:.vos,config:c).call("/v1000/user/login",
+            ["username":username,"password":password,"application":"nas"],publicRequest:true)
+        guard let data=result["data"] as? Object,let access=data["access_token"] as? String,!access.isEmpty else {throw Failure.invalid}
+        c.token=access
+        try c.check(.vos)
+        return c
+    }
+    func vosOptions() async throws -> [String:String] {
+        var choices=[String:String]()
+        let status=try? await call("/app/com.ictrek.vivibot/api/status")
+        for link in status?["links"] as? [Object] ?? [] {
+            guard let engine=link["engine"] as? String,let target=link["target"] as? String,
+                  let name=["OpenBot":"OpenBot","Mesh":"Token Mesh","Zen":"OpenCode"][engine] else {continue}
+            choices[engine]=name+" · "+target
+        }
+        if !config.token.hasPrefix("vb_") {
+            let catalog=try? await call(Self.scheduler+"api/v1/models")
+            let payload=catalog?["data"] as? Object ?? catalog
+            for model in payload?["models"] as? [Object] ?? catalog?["data"] as? [Object] ?? [] {
+                guard model["kind"] as? String=="chat",let id=model["qualified"] as? String,!id.isEmpty,
+                      let endpoints=model["endpoints"] as? [String],endpoints.contains("chat_completions"),
+                      !endpoints.contains("ocr"),!id.lowercased().contains("ocr") else {continue}
+                choices["scheduler/"+id]="V-Scheduler · "+id
+            }
+        }
+        guard !choices.isEmpty else {throw Failure.unavailable}
+        return choices
     }
 }

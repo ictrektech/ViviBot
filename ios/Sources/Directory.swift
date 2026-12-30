@@ -117,23 +117,102 @@ struct DirectorySection:View {
     }
 }
 
+extension Client {
+    func openBotPages(_ resource:String, key:String) async throws -> [Object] {
+        var result=[Object](), cursor="", seen=Set<String>()
+        repeat {
+            guard seen.insert(cursor).inserted, seen.count<=100 else {throw Failure.invalid}
+            let query=cursor.isEmpty ? "" : "?cursor="+(cursor.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? "")
+            let page=try await call("/api/v2/organizations/"+config.org+"/"+resource+query)
+            guard let rows=page[key] as? [Object] else {throw Failure.invalid}
+            result += rows
+            cursor=page["nextCursor"] as? String ?? ""
+        } while !cursor.isEmpty
+        return result
+    }
+}
+
 struct ServiceList:View {
     let config:Connection
-    @State private var rows=[String]()
+    @Binding var selection:Connection
+    @State private var chats=[Client.Object]()
+    @State private var apps=[Client.Object]()
+    @State private var connected=Set<String>()
     @State private var busy=false
+    @State private var notice=""
+    @State private var pending=""
+    @Environment(\.openURL) private var openURL
+    private var client:Client {
+        var c=config
+        c.target="list";c.botId=""
+        return Client(engine:.openBot,config:c)
+    }
+    func perform(_ action:String, id:String="") {
+        guard !busy else {return}
+        busy=true;notice=""
+        Task {
+            defer {busy=false}
+            do {
+                if action=="chats" {
+                    chats=[]
+                    chats=try await client.openBotPages("conversations",key:"conversations").filter{
+                        $0["active"] as? Bool != false && Connection.valid($0["id"] as? String ?? "")
+                    }
+                    if chats.isEmpty {notice=t("No active conversations","没有进行中的对话")}
+                    return
+                }
+                if !id.isEmpty {
+                    guard Connection.valid(id), ["connect","confirm"].contains(action) else {throw Failure.invalid}
+                    let path="/api/v2/organizations/"+config.org+"/people/me/connections/"+id+"/"+action
+                    let response=try await client.call(path,action=="connect" ? ["returnTo":"connections"]:[:])
+                    if response["next"] as? String=="consent" {
+                        guard let raw=response["authorizationUrl"] as? String, let url=URL(string:raw),
+                              url.scheme=="https",url.host != nil,url.user==nil,url.password==nil else {throw Failure.invalid}
+                        pending=id;openURL(url);return
+                    }
+                    if response["next"] as? String=="form" {notice=t("Complete setup in OpenBot.","请在 OpenBot 中完成配置。");return}
+                }
+                connected=[];apps=[]
+                let rows=try await client.openBotPages("people/me/connections",key:"connections")
+                connected=Set(rows.compactMap{$0["revoked"] as? Bool == false ? $0["appId"] as? String : nil})
+                apps=try await client.openBotPages("apps",key:"apps").filter{Connection.valid($0["id"] as? String ?? "")}
+                if connected.contains(pending){pending=""}
+                if apps.isEmpty {notice=t("No apps available","此组织暂无可用连接器")}
+            } catch {notice=t("Couldn’t verify access. Check the organization, key and permissions, then retry.","无法验证访问权限，请检查组织、密钥和授权后重试。")}
+        }
+    }
     var body:some View {
-        Button(t("Refresh my OpenBot services","刷新我的 OpenBot 服务")){
-            busy=true
-            Task {
-                defer{busy=false}
-                var c=config
-                c.target="list"
-                do {
-                    rows=try await Client(engine:.openBot,config:c).directoryRows(console:false)
-                    if rows.isEmpty {rows=[t("No personal connections","没有个人连接")]}
-                }catch{rows=[t("Check organization and key","请检查组织和密钥")]}
+        Group {
+            Button(t("Choose an OpenBot conversation","选择 OpenBot 对话")){perform("chats")}
+            ForEach(chats.indices,id:\.self){ i in
+                let row=chats[i]
+                let id=row["id"] as? String ?? ""
+                Button {
+                    selection.target=id
+                    let bots=row["botIds"] as? [String] ?? []
+                    selection.botId=bots.count==1 ? bots[0] : ""
+                } label:{
+                    Label(row["name"] as? String ?? id,systemImage:selection.target==id ? "checkmark.circle.fill":"bubble.left")
+                }
             }
-        }.disabled(busy)
-        ForEach(rows.indices,id:\.self){i in Text(rows[i]).font(.footnote)}
+            Button(t("Refresh connectors","刷新连接器")){perform("list")}
+            ForEach(apps.indices,id:\.self){ i in
+                let app=apps[i]
+                let id=app["id"] as? String ?? ""
+                HStack {
+                    Text(app["title"] as? String ?? id)
+                    Spacer()
+                    if connected.contains(id){Label(t("Connected","已连接"),systemImage:"checkmark.circle").foregroundStyle(.green)}
+                    else if app["sharedOnly"] as? Bool == true {Text(t("Organization only","仅组织管理"))}
+                    else if pending==id {Button(t("Check authorization","检查授权")){perform("confirm",id:id)}}
+                    else {Button(t("Connect","连接")){perform("connect",id:id)}}
+                }
+            }
+            if busy {ProgressView()}
+            if !notice.isEmpty {Text(notice).font(.footnote)}
+        }.disabled(busy || config.org.isEmpty || config.token.isEmpty)
+        if config.origin==Endpoint.openBot.initial {
+            Link(t("Manage access in OpenBot","在 OpenBot 管理授权"),destination:URL(string:"https://my.open.bot/connections")!)
+        }
     }
 }

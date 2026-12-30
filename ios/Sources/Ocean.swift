@@ -52,7 +52,7 @@ extension Endpoint {
     }
     var instructions: String {
         switch self {
-        case .vos: t("Open ViviBot on your NAS. Pair with its HTTPS address and device token.","在 NAS 上打开 ViviBot，用 HTTPS 地址和设备令牌配对。")
+        case .vos: t("Sign in with your VOS account over HTTPS, then choose a model or service.","使用 NAS 的 HTTPS 地址和 VOS 账号登录，再选择模型或服务。")
         case .mesh: t("Import your Token Mesh key and choose a chat model.","导入 Token Mesh 密钥，选择一个对话模型。")
         case .openBot: t("Enter your OpenBot workspace and conversation details to continue.","填写 OpenBot 工作区和对话信息，继续已有对话。")
         case .zen: t("Use your OpenCode key to choose a free chat model.","用 OpenCode 密钥选择免费问答模型。")

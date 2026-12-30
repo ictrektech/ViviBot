@@ -7,3 +7,5 @@ For OpenBot, enter the approved HTTPS origin, organization, conversation, Bot ID
 Use Devices at the top left to authorize a phone or desktop. In its VOS settings enter the NAS HTTPS origin, the device token displayed once and the configured service. Paired devices can view this account’s tasks and use its connections without receiving model keys. Pair only trusted devices. Grants expire after 90 days and can be revoked. Changing the connection clears the associated tasks. Protect the app’s SQLite database and backups, which contain credentials and conversations. Direct connections require importing a key per device. Browser login does not synchronize keys.
 
 Open **Guide and API** in settings for request formats and troubleshooting.
+
+Choose OpenChamber or V-Scheduler under Service and pick a Model. OpenChamber uses the selected project's tools and permissions. V-Scheduler offers chat only. Retry failed connections or explicitly switch services. Go to Connectors → Connect, grant access on the provider page, then return to verify and refresh. Reconnect revoked accounts. Ask your administrator about organization-only apps.
