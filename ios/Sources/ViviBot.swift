@@ -6,10 +6,10 @@ import Security
 }
 
 private let navy = Color(red:0.20,green:0.33,blue:0.46)
-private func t(_ en:String,_ zh:String) -> String {
+func t(_ en:String,_ zh:String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("zh")==true ? zh : en
 }
-private struct Mascot: View {
+struct Mascot: View {
     var body: some View {
         Image("Mascot").resizable().scaledToFit().frame(width:96,height:96)
             .clipShape(RoundedRectangle(cornerRadius:26,style:.continuous)).accessibilityHidden(true)
@@ -74,17 +74,20 @@ private struct Chat:View {
                         Text("VOS").tag(Endpoint.vos)
                         Text("OpenBot").tag(Endpoint.openBot)
                         Text("Token Mesh").tag(Endpoint.mesh)
-                    }.pickerStyle(.segmented).frame(maxWidth:380).padding(8)
+                    }.pickerStyle(.segmented).padding(4).seaGlass(26).frame(maxWidth:420).padding(.horizontal).padding(.vertical,6)
                 }
                 if let room=rooms[key] {
                     Conversation(engine:endpoint,room:room,allowFallback:useVOS && !fallback && noServer,
                         requestFallback:{consent=true},changed:{
                             room.job?.cancel()
+                            let draft = Connection.load(endpoint) != nil && room.lines.isEmpty ? room.draft : ""
                             room.reset()
+                            room.draft = draft
                             checkServer()
                         }).id(key)
                 }
             }
+            .background(Ocean()).toolbarBackground(.hidden,for:.navigationBar)
             .onChange(of:key,initial:true){_,new in
                 if rooms[new]==nil {rooms[new]=Room()}
                 checkServer()
@@ -117,18 +120,13 @@ private struct Conversation:View {
     var body:some View {
         VStack(spacing:8) {
             ScrollViewReader { proxy in
+                GeometryReader { bounds in
                 ScrollView {
                     LazyVStack(spacing:12) {
                         if room.lines.isEmpty {
-                            VStack(spacing:14) {
-                                Mascot()
-                                Text(connected ? t("How can I help?","今天想做什么？") : (engine == .zen ? t("Free model settings","免费模型设置") : t("Connect to ","连接 ")+engine.rawValue)).font(.title2.bold())
-                                if !connected {
-                                    Text(engine == .vos ? t("Pair your VOS server or connect directly.","配对 VOS 服务器，或选择直连服务。") : t("Use your existing account to start chatting.","连接已有账号，开始对话。"))
-                                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                    Button(t("Set up connection","设置连接")) {settings=true}.buttonStyle(.borderedProminent).tint(navy)
-                                }
-                            }.padding(.top,120).padding(.horizontal)
+                            Welcome(height:bounds.size.height,engine:engine,connected:connected,setup:{settings=true}) { prompt in
+                                room.draft=prompt
+                            }
                         }
                         ForEach(room.lines) { line in
                             Text(line.text).textSelection(.enabled).padding(.vertical,10).padding(.horizontal,15)
@@ -140,10 +138,11 @@ private struct Conversation:View {
                         if room.job != nil { HStack { ProgressView();Text(t("Waiting for a reply","等待回复"));Button(t("Stop waiting","停止等待")){room.job?.cancel()} }.font(.footnote) }
                         if !room.notice.isEmpty {Text(room.notice).font(.footnote).foregroundStyle(.secondary)}
                         Color.clear.frame(height:1).id("end")
-                    }.padding()
+                    }.frame(maxWidth:900).padding().frame(maxWidth:.infinity)
                 }.scrollDismissesKeyboard(.interactively)
-                 .onChange(of:room.lines.count,initial:true){_,_ in proxy.scrollTo("end",anchor:.bottom)}
-                 .onChange(of:room.notice){_,_ in proxy.scrollTo("end",anchor:.bottom)}
+                 .onChange(of:room.lines.count,initial:true){_,_ in if !room.lines.isEmpty {proxy.scrollTo("end",anchor:.bottom)}}
+                 .onChange(of:room.notice){_,_ in if !room.lines.isEmpty {proxy.scrollTo("end",anchor:.bottom)}}
+            }
             }
             if allowFallback || (room.unreachable && engine == .vos) {
                 Button(t("VOS unavailable · Free model for Q&A","VOS 未连接 · 使用免费模型问答"),action:requestFallback)
@@ -159,10 +158,10 @@ private struct Conversation:View {
                     else {settings=true}
                 } label: {Image(systemName:"arrow.up.circle.fill").font(.system(size:36))}
                 .accessibilityLabel(t("Send","发送")).disabled(room.job != nil || room.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || room.draft.utf16.count>16000)
-            }.padding(7).background(.regularMaterial,in:RoundedRectangle(cornerRadius:26)).shadow(color:.black.opacity(0.06),radius:12)
+            }.padding(9).seaGlass(30).frame(maxWidth:740)
              .padding(.horizontal).padding(.bottom,8)
         }.tint(scheme == .light ? navy : .cyan)
-         .background(scheme == .dark ? Color.black : Color(red:0.97,green:0.96,blue:0.94))
+
          .toolbar {
             ToolbarItem(placement:.topBarTrailing){Button{settings=true}label:{Image(systemName:"slider.horizontal.3")}.accessibilityLabel(t("Settings","设置")).disabled(room.job != nil)}
          }
@@ -204,6 +203,16 @@ private struct Setup:View {
         NavigationStack {
             Form {
                 Section {
+                    Label(engine.instructions,systemImage:engine.symbol)
+                        .font(.callout).padding(.vertical,6)
+                }.listRowBackground(Color.clear)
+
+                Section {
+                    if engine == .vos {
+                        Link(destination: URL(string:"https://console.ictrek.com/console/devices/list")!) {
+                            Label(t("View devices in Console","在 Console 查看已绑定设备"),systemImage:"desktopcomputer")
+                        }
+                    }
                     if engine == .mesh {
                         Link(t("Sign in with Console and create an API key","使用 Console 登录并创建 API Key"),destination:URL(string:"https://token.ictrek.com/#/console/keys")!)
                         Text(t("Import a key here or create one per device. Model usage may incur charges.","可在多台设备导入同一把密钥，也可每台设备单独创建。模型调用可能产生费用。")).font(.footnote)
@@ -235,7 +244,8 @@ private struct Setup:View {
                 if Connection.load(engine) != nil {
                     Button(t("Disconnect","断开连接"),role:.destructive){confirm=true}
                 }
-            }.autocorrectionDisabled().textInputAutocapitalization(.never)
+                Link(t("Privacy policy","隐私政策"),destination:URL(string:"https://vai.vivibit.com/vivibot/privacy/")!)
+            }.scrollContentBackground(.hidden).background(Ocean()).autocorrectionDisabled().textInputAutocapitalization(.never)
              .navigationTitle(engine.rawValue).navigationBarTitleDisplayMode(.inline)
              .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button(t("Cancel","取消")){dismiss()}}
