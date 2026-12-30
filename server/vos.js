@@ -57,7 +57,7 @@ $('engine').onchange=()=>{
   $('message').value=drafts.get(selected)||''
   $('thread').replaceChildren()
   $('send').disabled=true
-  refresh().catch(report)
+  return refresh().catch(report)
 }
 $('composer').onsubmit=async e=>{
   e.preventDefault()
@@ -317,3 +317,48 @@ async function observeLocale(){
   }
 }
 observeLocale().catch(()=>{})
+
+// A missing personal OpenBot link is normal for a local VOS user.
+const listConnectors=$('connectors').onclick
+let catalogRequest=0
+$('connectors').onclick=$('syncApps').onclick=async()=>{
+  const ticket=++catalogRequest
+  const box=$('catalog'),area=$('apps')
+  const msg=[
+    'OpenBot is optional. Link an organization and API token to use its apps. OpenChamber and V-Scheduler work without it.',
+    '本机的 OpenChamber 和 V-Scheduler 无需绑定。只有使用 OpenBot 里的应用时，才需要连接外部服务，填写组织 ID 和 API 令牌。',
+    '本機 OpenChamber 和 V-Scheduler 無需綁定。僅使用 OpenBot 的應用時，才需填寫組織 ID 和 API 權杖。',
+    'OpenBot のアプリを使う場合のみ組織 ID と API トークンが必要です。OpenChamber と V-Scheduler には不要です。',
+    'OpenBot 앱을 사용할 때만 조직 ID와 API 토큰이 필요합니다. OpenChamber와 V-Scheduler에는 필요하지 않습니다.',
+    'ID организации и токен API нужны только для приложений OpenBot. OpenChamber и V-Scheduler работают без них.',
+    'Seules les applications OpenBot nécessitent un identifiant d’organisation et un jeton API. OpenChamber et V-Scheduler fonctionnent sans eux.'
+  ][ui.index()]
+  box.querySelector('h2').textContent='OpenBot · '+ui.say('connectors')
+  box.querySelector('p').textContent=msg
+  area.replaceChildren()
+  if(!box.open)box.showModal()
+  try{
+    const status=await api('status')
+    if(!box.open||ticket!==catalogRequest)return
+    if(status.links.some(link=>link.engine==='OpenBot'))return listConnectors()
+    const button=document.createElement('button')
+    button.textContent=ui.say('connect')+' OpenBot'
+    button.onclick=async()=>{
+      box.close()
+      if($('engine').value!=='OpenBot'){
+        $('engine').value='OpenBot'
+        await $('engine').onchange()
+      }else await refresh().catch(report)
+      if(selected==='OpenBot'&&current)$('settings').click()
+    }
+    area.append(button)
+  }catch(e){
+    if(box.open&&ticket===catalogRequest)area.textContent=e.message==='401'?t('Reopen from VOS to sign in','请从 VOS 重新打开并授权'):ui.say('unavailable')
+  }
+}
+
+// Resolve credentials only on the server and only after an explicit status request.
+window.viviWorkspace.computer=async()=>{
+  try{return (await api('computer')).state}
+  catch(error){return ({404:'setup',409:'bot',403:'denied'})[error.message]||'unknown'}
+}

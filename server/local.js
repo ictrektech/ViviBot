@@ -16,6 +16,8 @@ const localChat=(()=>{
     $('status').textContent=''
   }
   function change(){
+    if(!live?.models)return
+    live.current=null
     live.messages=[]
     live.session=null
     $('thread').replaceChildren(ui.welcome())
@@ -34,6 +36,17 @@ const localChat=(()=>{
     const appId='com.ictrek.openchamber',pageId='openchamber'
     let host=window
     while(!host.vosPlatform?.apps&&host!==host.parent)host=host.parent
+    // VAI Space mounts VOS consent in its own same-origin system layout.
+    // Use that layout only for our mounted page and the same signed-in user.
+    const outer=host.vosPlatform
+    if(host!==window&&host.location.hash.startsWith('#/space/com.ictrek.vai.workspace')){
+      const bridge=host.document.querySelector('dialog.auth-host > iframe')?.contentWindow
+      if(bridge?.location.origin===location.origin&&/^#\/app\/(app-drawer\/)?com\.ictrek\.vai-space\/workspace(?:[?#]|$)/.test(bridge.location.hash)&&bridge.vosPlatform?.apps){
+        const sub=(await outer.getState()).user?.sub
+        if(!sub||sub!==(await bridge.vosPlatform.getState()).user?.sub)throw Error('401')
+        host=bridge
+      }
+    }
     const platform=host.vosPlatform
     const subject=(await platform.getState()).user?.sub
     if(!subject)throw Error('401')
@@ -65,9 +78,9 @@ const localChat=(()=>{
     a.projects=(settings.projects||[]).filter(p=>p.id&&p.path)
     if(!a.projects.length){
       if(live!==a||!confirm(t('Create a ViviBot workspace in OpenChamber?', '在 OpenChamber 创建 ViviBot 工作区？')))throw Error('project')
-      const {home}=await a.call('fs/home')
-      if(typeof home!=='string'||!home.startsWith('/')||home.includes('..'))throw Error('project')
-      const path=home.replace(/\/$/,'')+'/workspace/ViviBot'
+      const {chatsRoot}=await a.call('fs/home')
+      if(typeof chatsRoot!=='string'||!chatsRoot.startsWith('/')||chatsRoot==='/'||chatsRoot.split('/').includes('..'))throw Error('project')
+      const path=chatsRoot.replace(/\/$/,'')+'/ViviBot'
       const dir=await a.call('fs/mkdir',{path})
       if(!dir.success||dir.path!==path)throw Error('project')
       const latest=await a.call('config/settings')
@@ -100,7 +113,7 @@ const localChat=(()=>{
   async function connect(name,token){
     close()
     $('thread').replaceChildren()
-    const a=live={agent:name==='OpenChamber',controller:new AbortController(),messages:[]}
+    const a=live={agent:name==='OpenChamber',controller:new AbortController(),messages:[],chats:[]}
     $('send').disabled=true
     $('settings').ariaLabel=$('reload').ariaLabel=t('Reconnect and start a new chat','重新连接并开始新对话')
     $('status').textContent=t('Connecting… Check VOS authorization.','连接中，请留意 VOS 授权提示。')
@@ -192,6 +205,13 @@ const localChat=(()=>{
       if(typeof reply!=='string'||!reply.trim())throw Error()
       if(live!==a)return
       a.messages.push({role:'user',content:text},{role:'assistant',content:reply})
+      if(!a.current){
+        a.current={id:crypto.randomUUID(),messages:a.messages,session:a.session,
+          title:text.slice(0,80),project:$('project').value,index:$('model').value,
+          model:$('model').selectedOptions[0].text}
+        a.chats.unshift(a.current)
+        a.chats.length=Math.min(40,a.chats.length)
+      }
       bubble(reply)
       $('status').textContent=''
       $('send').disabled=false
@@ -211,5 +231,31 @@ const localChat=(()=>{
     $('reload').onclick=()=>refresh().catch(report)
     window.vos_platform?.broadcast?.on?.('user-change',()=>{close();location.reload()})
   })
+  // Keep local sessions scoped to one verified live connection. Never persist prompts in web storage.
+  window.viviWorkspace={
+    locale:()=>ui.index(),
+    local:()=>active($('engine').value),
+    ready:()=>!!live?.models?.length&&!$('engine').disabled&&!$('model').disabled,
+    rows:()=>live?.chats.map(({id,title,model})=>({id,title,model,active:id===live.current?.id}))||[],
+    open(id){
+      if(!this.ready())return
+      const row=live.chats.find(item=>item.id===id)
+      if(id&&!row)return
+      if(!row)change()
+      else{
+        live.current=row
+        live.messages=row.messages
+        live.session=row.session
+        $('project').value=row.project
+        $('model').value=row.index
+        $('thread').replaceChildren()
+        for(const message of row.messages)bubble(message.content,message.role==='user')
+        $('send').disabled=false
+        $('status').textContent=''
+      }
+      $('message').focus()
+      window.dispatchEvent(new Event('vivi-chats'))
+    }
+  }
   return {active,close,connect,send}
 })()

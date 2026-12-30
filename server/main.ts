@@ -8,6 +8,10 @@ const service=hub(process.env.VIVIBOT_DATABASE||'/data/vivibot.sqlite',origins)
 const files=new Map(['index.html','guide.html','vos.js','local.js','auth.js','chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].map(name=>[
   name,readFileSync(new URL((['chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].includes(name)?'../desktop/':'./')+name,import.meta.url))
 ]))
+for(const name of ['vivi.js','vivi.css']){
+  const dir=process.env.VIVIBOT_WORKSPACE_DIR
+  files.set(name,readFileSync(dir?dir+'/'+name:new URL(name,import.meta.url)))
+}
 async function identity(value:string) {
   if(value.startsWith('vb_'))return service.session(value)
   if(!value) return

@@ -73,3 +73,19 @@ The Swift client reads GET /api/v2/organizations/{organizationId}/conversations/
 After updating upstream, run `python3 scripts/import-sidebar.py` and review the generated desktop functions and license. Run `python3 sync.py <destination>` for each embedded desktop copy. CI checks the imported functions against the pinned TypeScript source.
 
 VOS uses the same OpenBot conversation picker. In OpenBot settings, choose an approved server and supply the organization ID and API key. Search loaded names and load more pages before saving. The VOS-user-only POST conversations endpoint and matching-origin key reuse for POST links are documented in [Guide and API](server/guide.html). Paired device tokens cannot read the directory.
+
+### VOS workspace
+
+The VOS build compiles the original OpenBot Strip, StripItem, SidebarProvider, SectionPanel and icon sources in upstream/openbot with the ViviBot adapter in workspace/. The local chat, model picker and connection dialogs still run on the VOS controller. This is a partial port. The upstream approvals, bot editor and artifacts are not provided by this adapter.
+
+On a Linux build host, run `bash scripts/build-workspace.sh "$HOME/dev/build/vai/vivibot/web"` and set `VIVIBOT_WORKSPACE_DIR=$HOME/dev/build/vai/vivibot/web` for server/main.ts and tests/routing.cjs. The image build includes the assets directly. Refresh the pinned source using scripts/openbot.sh and rebuild the adapter after upstream changes.
+
+对话 → 新对话。仅在本次连接中保留最近 40 个成功的本地对话，重新连接、切换服务或刷新页面会清空此列表。首次使用 OpenChamber 且没有项目时，确认后在 fs/home 返回的 chatsRoot 下创建 ViviBot 文件夹并登记项目。若被拒绝，请在 OpenChamber 中创建项目后重试。VOS 本地服务无需 OpenBot 账号。
+
+Chats → New chat. Up to 40 successful local chats remain available during this connection. Reloading, reconnecting or switching services clears this list. If OpenChamber has no project, confirmation creates and registers ViviBot under chatsRoot from fs/home. If denied, create a project in OpenChamber and retry. Local VOS services need no OpenBot account.
+
+GET /app/com.ictrek.vivibot/api/computer · Authorization: Bearer &lt;VOS_ACCESS_TOKEN&gt; · 200 application/json {"state":"ready"}
+
+云电脑 → 查看状态。仅查询当前账号已授权的 OpenBot Bot，不创建或唤醒云电脑。需要时点连接设置，指定组织、Bot 和已授权的对话。无参数、无请求体，超时 10 秒。absent 未配置，starting 启动中，ready 就绪，unreachable 不可达，failed 失败，unknown 未知。错误返回 {}。401 重新登录，403 设备令牌或无权限，404 未连接，409 缺少 Bot ID，503 上游失败或响应不匹配，请检查授权并重试。
+
+Cloud PC → Check status reads the signed-in user's configured OpenBot computer without creating or waking it. Use Connection settings to select the organization, bot and authorized conversation. No parameters or body. Timeout 10 seconds. States are absent (no computer), starting, ready, unreachable, failed or unknown. Errors return {}. Sign in again on 401. A device token or denied access returns 403. Connect OpenBot on 404, specify Bot ID on 409, and check authorization and retry on 503 (upstream failure or mismatched response).

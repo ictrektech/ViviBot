@@ -41,6 +41,17 @@ export function hub(file,origins,fetcher=fetch) {
       }while(state.pending)
     } catch {run("UPDATE jobs SET status='unknown' WHERE owner=? AND id=?",owner,id)}
   }
+  async function computer(config){
+    if(!config.botId)fail(409)
+    const {origin,org,botId,token}=validate(config)
+    const url=origin+'/api/v2/organizations/'+encodeURIComponent(org)+'/computers/'+encodeURIComponent(botId)
+    const response=await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',
+      signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token}})
+    if(!response.ok)fail(response.status===403?403:503)
+    const data=await response.json()
+    if(data?.botId!==botId||typeof data.state!=='string')fail(503)
+    return {state:['absent','starting','ready','unreachable','failed'].includes(data.state)?data.state:'unknown'}
+  }
   function route(user,method,path,body={}) {
     const {owner,id:device}=user
     if(!owner)fail(401)
@@ -61,12 +72,13 @@ export function hub(file,origins,fetcher=fetch) {
         return conversations({...config,cursor},fetcher)
       }
     }
-    if((method==='GET'&&path==='services')||(method==='POST'&&path==='connectors')){
+    if((method==='GET'&&['services','computer'].includes(path))||(method==='POST'&&path==='connectors')){
       admin()
       const link=get("SELECT config FROM links WHERE owner=? AND engine='OpenBot'",owner)
       if(!link)fail(404)
       const config=JSON.parse(link.config)
       if(!origins.includes(config.origin))fail(403)
+      if(path==='computer')return computer(config)
       return path==='connectors'?connectors(config,body,fetcher):services(config,fetcher)
     }
     if(method==='GET'&&path==='status'){

@@ -21,6 +21,7 @@ const {randomUUID}=require('node:crypto')
   assert.ok(url.startsWith(provider+'/'))
   assert.equal(opts.headers.Authorization,'Bearer example')
   assert.equal(opts.redirect,'error')
+  if(url.endsWith('/org/computers/helper'))return Response.json({botId:'helper',state:'ready',secret:'discard'})
   if(url.endsWith('/org/conversations'))return Response.json({conversations:[{name:'Work',id:'thread',botIds:['helper'],pinned:true}]})
   calls.push(url)
   if(url.endsWith('/messages')){
@@ -49,20 +50,30 @@ const {randomUUID}=require('node:crypto')
       attachIframe:()=>Object.assign(()=>{},{status:'attached'})
     }}
   })
-  let started=false
+  let started=false,projects=[],mkdir=0
+  page.once('dialog',async d=>{if(d.type()==='confirm'&&d.message().includes('ViviBot'))await d.accept();else await d.dismiss()})
   await page.route('**/app/com.ictrek.openchamber/**',async route=>{
     const req=route.request(),url=req.url()
     assert.ok(!req.headers().authorization)
     if(url.endsWith('openchamber/'))return route.fulfill({contentType:'text/html',body:'<script>window.openchamberVosReady=Promise.resolve();window.__OPENCHAMBER_API_BASE_URL__=location.origin+"/app/com.ictrek.openchamber/runtime/one"</script>'})
+    if(url.endsWith('/fs/mkdir')){
+      assert.deepEqual(req.postDataJSON(),{path:'/authorized/chats/ViviBot'})
+      mkdir++
+      return route.fulfill({json:{success:true,path:'/authorized/chats/ViviBot'}})
+    }
+    if(url.endsWith('/config/settings')&&req.method()==='PUT'){
+      projects=req.postDataJSON().projects
+      assert.equal(projects[0].path,'/authorized/chats/ViviBot')
+    }
     const data={
-     'plugin':[], 'config/settings':{projects:[{id:'p',path:'/workspace'}]},
+     'plugin':[], 'config/settings':{projects},'fs/home':{home:'/home/user',chatsRoot:'/authorized/chats'},
      'model?types=chat':[{providerID:'local',modelID:'example'}],
      'openchamber/sessions':{sessionId:'ses_one'},'session/ses_one':{model:{id:'example',providerID:'local'}},
      'session/ses_one/message?limit=200&order=desc':started?[{type:'idle'},{type:'assistant',content:[{type:'text',text:'Agent OK'}]},{type:'user',text:'hello',id:'u'}]:[],
      'session/ses_one/prompt':{}
     }
     if(url.endsWith('/prompt'))started=true
-    if(url.endsWith('/sessions'))assert.equal(req.postDataJSON().projectId,'p')
+    if(url.endsWith('/sessions'))assert.equal(req.postDataJSON().projectId,projects[0].id)
     return route.fulfill({json:{data:data[url.split('/api/')[1]]}})
   })
   await page.route('**/api/com.ictrek.v-scheduler/**',async route=>{
@@ -79,6 +90,11 @@ const {randomUUID}=require('node:crypto')
     await page.selectOption('#model','0')
     assert.equal(await page.locator('#model option').count(),2)
     if(name==='OpenChamber'){
+      assert.equal(mkdir,1)
+      await page.click('#connectors')
+      await page.locator('#apps button').first().waitFor()
+      assert.match(await page.locator('#catalog').innerText(),/无需绑定/)
+      await page.click('#closeApps')
       await page.fill('#message','draft')
       for(const [locale,label] of [['ja','モデル'],['fr','Modèle'],['ko','모델'],['ru','Модель'],['zh-TW','模型'],['en','Model'],['zh-CN','模型']]){
         await page.evaluate(locale=>window.lang({locale}),locale)
@@ -90,6 +106,20 @@ const {randomUUID}=require('node:crypto')
     await page.fill('#message','hello')
     await page.click('#send')
     await page.getByText(reply).waitFor()
+    await page.locator('#workspace nav button').first().waitFor({timeout:5000})
+    await page.setViewportSize({width:1280,height:780})
+    const rail=page.locator('#workspace nav button')
+    await rail.nth(3).click()
+    assert.equal(await page.inputValue('#engine'),name)
+    assert.equal(await page.locator('dialog[open]').count(),0)
+    await rail.first().click()
+    await page.locator('.vivi-list button').first().click()
+    assert.equal(await page.locator('#thread article').count(),0)
+    await page.locator('.vivi-list button').filter({hasText:'hello'}).click()
+    await page.getByText(reply).waitFor()
+    await page.setViewportSize({width:375,height:710})
+    assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true)
+    await page.setViewportSize({width:1280,height:780})
   }
   console.log('PASS OpenChamber project + prompt, Scheduler qualified model + isolated history')
   await page.selectOption('#engine','OpenBot')
@@ -115,6 +145,8 @@ const {randomUUID}=require('node:crypto')
   await page.locator('#issued').waitFor()
   const token=await page.inputValue('#issued')
   const request=(path,auth=token)=>fetchActual(root+'api/'+path,{headers:{Authorization:'Bearer '+auth}})
+  assert.equal((await request('computer')).status,403)
+  assert.deepEqual(await (await request('computer','one')).json(),{state:'ready'})
   const tasks=await (await request('tasks')).json()
   assert.equal(tasks.tasks.length,1)
   assert.equal((await (await request('tasks','two')).json()).tasks.length,0)

@@ -26,6 +26,7 @@ mkdir -p "$D/context/desktop"
 cp desktop/{directory.mjs,controller.mjs,models.mjs,providers.mjs,chat.css,mascot.png,seal.png,picker.css,interface.js,conversation-picker.js,openbot-sidebar.js,OpenBot-LICENSE.txt} "$D/context/desktop/"
 cp Dockerfile "$D/context/"
 rsync -a --delete server/ "$D/context/server/"
+bash scripts/build-workspace.sh "$D/context/server"
 repo=swr.cn-southwest-2.myhuaweicloud.com/ictrek/vivibot
 tag=${prefix}_$(date +%Y%m%d)_$(cd "$D/context" && find . -type f -print0|sort -z|xargs -0 sha256sum|sha256sum|cut -c1-10)
 docker buildx build --load --provenance=false --sbom=false --platform linux/$arch -t "$repo:$tag" "$D/context"
