@@ -23,7 +23,7 @@ D=$HOME/dev/build/vivibot
 mkdir -p "$D/context" "$D/tmp"
 export TMPDIR=$D/tmp
 mkdir -p "$D/context/desktop"
-cp desktop/{directory.mjs,controller.mjs,models.mjs,providers.mjs,chat.css,mascot.png,seal.png,picker.css,interface.js} "$D/context/desktop/"
+cp desktop/{directory.mjs,controller.mjs,models.mjs,providers.mjs,chat.css,mascot.png,seal.png,picker.css,interface.js,conversation-picker.js,openbot-sidebar.js,OpenBot-LICENSE.txt} "$D/context/desktop/"
 cp Dockerfile "$D/context/"
 rsync -a --delete server/ "$D/context/server/"
 repo=swr.cn-southwest-2.myhuaweicloud.com/ictrek/vivibot

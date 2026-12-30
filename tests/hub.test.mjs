@@ -80,3 +80,31 @@ test('connector grants stay with the VOS owner and require verified consent',asy
   url='http://login.example.org/'
   await assert.rejects(run('connect'),/address/)
 })
+
+test('OpenBot picker scopes saved keys to owner, origin and organization', async()=>{
+ const owner={owner:'a'},origin='https://api.open.bot',org='acme'
+ const hubApi=hub(':memory:',[origin,'https://other.example'],async(url,opts)=>{
+   assert.equal(url,origin+'/api/v2/organizations/acme/conversations?cursor=next')
+   assert.equal(opts.headers.Authorization,'Bearer fixture')
+   return Response.json({conversations:[{id:'one',name:'Work',pinned:true,lastMessage:'private',botIds:['bot']}]})
+ })
+ const r=hubApi.route
+ const list={origin,org,cursor:'next'}
+ const config={engine:'OpenBot',origin,org,target:'a'}
+ const read=(user,options)=>r(user,'POST','conversations',options)
+ try {
+   assert.throws(()=>read(owner,list),{status:400})
+   const page=await read(owner,{...list,token:'fixture'})
+   assert.deepEqual(page.items,[{id:'one',name:'Work',pinned:true,botId:'bot'}])
+   assert.equal(r(owner,'GET','status').links.length,0)
+   r(owner,'POST','links',{...config,token:'fixture'})
+   assert.deepEqual(await read(owner,list),page)
+   assert.throws(()=>read({...owner,id:'device'},list),{status:403})
+   assert.throws(()=>read({owner:'b'},list),{status:400})
+   assert.throws(()=>read(owner,{...list,origin:'https://other.example'}),{status:400})
+   assert.throws(()=>read(owner,{...list,org:'other'}),{status:400})
+   assert.throws(()=>read(owner,{...list,origin:'https://unapproved.example',token:'x'}),{status:403})
+   r(owner,'POST','links',{...config,target:'b'})
+   assert.equal(r(owner,'GET','status').links[0].target,'b')
+ } finally {hubApi.close()}
+})

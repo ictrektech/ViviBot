@@ -1,4 +1,4 @@
-import {services,connectors} from '../desktop/directory.mjs'
+import {services,connectors,conversations} from '../desktop/directory.mjs'
 import {models,complete,endpoints} from '../desktop/models.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes,randomUUID } from 'node:crypto'
@@ -45,6 +45,22 @@ export function hub(file,origins,fetcher=fetch) {
     const {owner,id:device}=user
     if(!owner)fail(401)
     const admin=()=>{if(device)fail(403)}
+    if(method==='POST'&&(path==='conversations'||(path==='links'&&body.engine==='OpenBot'&&!body.token))){
+      admin()
+      const {origin,org,cursor}=body
+      if(!origins.includes(origin))fail(403)
+      if(cursor!=null && (typeof cursor!=='string'||cursor.length>4096))fail(400)
+      if(!body.token){
+        const saved=JSON.parse(get("SELECT config FROM links WHERE owner=? AND engine='OpenBot'",owner)?.config||'null')
+        if(!saved||saved.origin!==origin||saved.org!==org)fail(400)
+        body={...body,token:saved.token}
+      }
+      if(path==='conversations'){
+        let config
+        try{config=validate({engine:'OpenBot',target:'list',origin,org,token:body.token})}catch{fail(400)}
+        return conversations({...config,cursor},fetcher)
+      }
+    }
     if((method==='GET'&&path==='services')||(method==='POST'&&path==='connectors')){
       admin()
       const link=get("SELECT config FROM links WHERE owner=? AND engine='OpenBot'",owner)

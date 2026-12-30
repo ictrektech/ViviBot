@@ -48,6 +48,8 @@ async function refresh(){
   if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},2500)
 }
 let selected=$('engine').value
+const resetChats=installConversationPicker(data=>api('conversations','POST',data),
+  ()=>current?.links.find(row=>row.engine==='OpenBot'))
 $('engine').onchange=()=>{
   localChat.close()
   drafts.set(selected,$('message').value)
@@ -85,8 +87,10 @@ action('settings',()=>{
   $('origin').parentElement.hidden=model
   $('botField').hidden=model
   $('org').required=!model
-  $('token').required=!model || !config
-  $('token').placeholder=model && config ? t('Leave blank to reuse saved key','留空使用已保存的 Key') : t('Import API key','导入 API Key')
+  $('token').required=!config
+  $('loadChats').hidden=model
+  resetChats()
+  $('token').placeholder=config ? t('Leave blank to reuse saved key','留空使用已保存的 Key') : t('Import API key','导入 API Key')
   $('models').hidden=!model
   $('createKey').hidden=selected!=='Mesh'
   $('catalogue').replaceChildren()

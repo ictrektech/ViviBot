@@ -5,8 +5,8 @@ process.umask(0o077)
 const prefix='/app/com.ictrek.vivibot/'
 const origins=(process.env.VIVIBOT_ORIGINS||'https://api.open.bot').split(',').map(s=>s.trim()).filter(s=>s.startsWith('https://'))
 const service=hub(process.env.VIVIBOT_DATABASE||'/data/vivibot.sqlite',origins)
-const files=new Map(['index.html','guide.html','vos.js','local.js','auth.js','chat.css','mascot.png','picker.css','seal.png','interface.js'].map(name=>[
-  name,readFileSync(new URL((['chat.css','mascot.png','picker.css','seal.png','interface.js'].includes(name)?'../desktop/':'./')+name,import.meta.url))
+const files=new Map(['index.html','guide.html','vos.js','local.js','auth.js','chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].map(name=>[
+  name,readFileSync(new URL((['chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].includes(name)?'../desktop/':'./')+name,import.meta.url))
 ]))
 async function identity(value:string) {
   if(value.startsWith('vb_'))return service.session(value)

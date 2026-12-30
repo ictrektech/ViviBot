@@ -71,3 +71,5 @@ iOS 选择 OpenBot，填写托管或自建服务的 HTTPS 根地址、组织 ID 
 The Swift client reads GET /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages and GET /api/v2/organizations/{organizationId}/computers/{botId} using the saved Bearer credential. See [conversations](upstream/openbot/api/openapi/conversations.yaml) and [computers](upstream/openbot/api/openapi/computers.yaml). These are upstream routes, not new VOS endpoints.
 
 After updating upstream, run `python3 scripts/import-sidebar.py` and review the generated desktop functions and license. Run `python3 sync.py <destination>` for each embedded desktop copy. CI checks the imported functions against the pinned TypeScript source.
+
+VOS uses the same OpenBot conversation picker. In OpenBot settings, choose an approved server and supply the organization ID and API key. Search loaded names and load more pages before saving. The VOS-user-only POST conversations endpoint and matching-origin key reuse for POST links are documented in [Guide and API](server/guide.html). Paired device tokens cannot read the directory.
