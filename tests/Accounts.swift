@@ -40,6 +40,12 @@ final class AccountFixture: URLProtocol {
 }
 @main struct AccountsCheck {
     static func main() async throws{
+        let fixed=try MCP.checkedArguments("{“query”:”Azure Functions”}")
+        precondition(fixed == #"{"query":"Azure Functions"}"#)
+        let original=#"{"query":"保留“引号”"}"#
+        let intact=try MCP.checkedArguments(original)
+        precondition(original==intact)
+        precondition((try? MCP.checkedArguments("[0]"))==nil)
         let config=URLSessionConfiguration.ephemeral
         config.protocolClasses=[AccountFixture.self]
         let session=URLSession(configuration:config)

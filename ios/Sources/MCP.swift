@@ -41,6 +41,16 @@ struct MCP {
         }
         return (entries,(data["metadata"] as? Object)?["nextCursor"] as? String ?? "")
     }
+    static func checkedArguments(_ text:String) throws -> String {
+        guard text.utf8.count<=16000 else{throw Failure.invalid}
+        func object(_ value:String)->Bool {
+            (try? JSONSerialization.jsonObject(with:Data(value.utf8))) is Object
+        }
+        if object(text){return text}
+        let fixed=text.replacingOccurrences(of:"“",with:"\"").replacingOccurrences(of:"”",with:"\"")
+        guard object(fixed) else{throw Failure.invalid}
+        return fixed
+    }
     func run(tool:String?=nil,arguments:String="{}") async throws -> ([Tool],String) {
         var session:String?,version:String?
         func send(_ method:String,_ params:Object) async throws -> Object {

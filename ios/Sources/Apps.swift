@@ -27,6 +27,7 @@ struct AppsView:View {
     @State private var selection=""
     @State private var arguments="{}"
     @State private var confirming=false
+    @State private var argumentError=false
     func searchRegistry(_ next:String){
         perform{(entries,cursor)=try await MCP.find(term,next)}
     }
@@ -50,11 +51,22 @@ struct AppsView:View {
                 Picker(t("Tool","工具"),selection:$selection){
                     ForEach(tools){tool in Text(tool.id).tag(tool.id)}
                 }.onChange(of:selection){arguments="{}"}
-                Text(selected.detail).font(.caption.monospaced()).textSelection(.enabled)
+                DisclosureGroup(t("Description and input schema","说明和输入格式")){
+                    Text(selected.detail).font(.caption.monospaced()).textSelection(.enabled)
+                }
+                Text(t("Arguments · JSON","参数 · JSON")).font(.caption)
                 TextEditor(text:$arguments).font(.body.monospaced()).frame(minHeight:80).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button(t("Run tool","运行工具")){confirming=true}
-                    .confirmationDialog(t("Send these arguments?","发送这些参数？"),isPresented:$confirming,titleVisibility:.visible){
+                if argumentError{Text(t("Enter a valid JSON object, up to 16 KB.","请输入有效的 JSON 对象，最多 16 KB。")).foregroundStyle(.red)}
+                Button(t("Run tool","运行工具")){
+                    guard let checked=try? MCP.checkedArguments(arguments) else{argumentError=true;return}
+                    arguments=checked;argumentError=false;confirming=true
+                }
+                    .sheet(isPresented:$confirming){
+                      NavigationStack {
+                        Form{
+                          Text(app.endpointAddress);Text(selected.id);Text(arguments).font(.body.monospaced()).textSelection(.enabled)
                         Button(t("Run tool","运行工具")){
+                            confirming=false
                             let api=console.directoryAPI,cloud=cloudTool,args=arguments
                             perform{
                                 let key=cloud ? try await api.grant(app,tool:selected.id):app.token
@@ -65,7 +77,11 @@ struct AppsView:View {
                                 if preview.isEmpty{notice=t("No text returned","没有返回文本")}
                             }
                         }
-                    } message:{Text(app.endpointAddress+"\n"+selected.id+"\n"+arguments)}
+                                            }.navigationTitle(t("Confirm request","确认请求")).toolbar{
+                            ToolbarItem(placement:.cancellationAction){Button(t("Cancel","取消")){confirming=false}}
+                        }
+                      }
+                    }
             }
         }
     }
