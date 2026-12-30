@@ -165,6 +165,7 @@ const ui=(()=>{
       list.append(panel)
     }
     function applications(ticket){
+      const starter=!desktop&&window.vosDiscovery
       const providers={mcp:'MCP · HTTPS',gmail:'Gmail',outlook:'Outlook',calendar:'Google Calendar',drive:'Google Drive',github:'GitHub',slack:'Slack',teams:'Microsoft Teams',notion:'Notion',linear:'Linear',hubspot:'HubSpot'}
       const call=(source,data)=>desktop?window.viviBot(source,data):api(source,'POST',data)
       const local=make('div'),cloud=make('div'),feedback=make('p'),controls=make('div')
@@ -195,7 +196,11 @@ const ui=(()=>{
         key.type='password'
         key.autocomplete='off'
         key.placeholder=key.ariaLabel='Access token · '+title
-        if(provider==='mcp'){
+        if(suggestion?.public){
+          address.readOnly=true
+          key.hidden=true
+          box.append(make('small',starter.tr(starter.open)),address)
+        }else if(provider==='mcp'){
           box.append(make('small',t('Only use a server you trust. A bearer token is optional.','仅连接信任的服务器。可选填 Bearer 令牌。')),address)
         }
         const submit=execute(say('verify'),async()=>{
@@ -214,7 +219,7 @@ const ui=(()=>{
         box.append(make('strong',title),alias,key,opt,submit,button(t('Cancel','取消'),()=>box.remove()))
         controls.querySelector('.add-app')?.remove()
         box.className='add-app'
-        controls.append(box)
+        controls.prepend(box)
         filter.value='';search();alias.focus()
       }
       const picker=make('select')
@@ -295,7 +300,11 @@ const ui=(()=>{
           }
         }).catch(()=>{accounts.textContent=say('authError')})
       }
-      list.append(heading,controls,feedback,local,make('strong','Console'),cloud,make('strong','OpenBot'))
+      if(starter){
+        starter.cards(controls,providers,add,say)
+        list.append(heading,feedback,local,controls)
+      }else list.append(heading,controls,feedback,local)
+      list.append(make('strong','Console'),cloud,make('strong','OpenBot'))
       let cloudVersion=0
       async function refresh(source,target){
         const synced=source==='accountApps'
@@ -305,7 +314,7 @@ const ui=(()=>{
         catch(e){if(enabled()&&(!synced||version===cloudVersion))throw e;return}
         if(!enabled()||(synced&&version!==cloudVersion))return
         target.replaceChildren()
-        if(!rows.length)target.append(make('small',say('emptyList')))
+        if(!rows.length&&(!starter||synced))target.append(make('small',say('emptyList')))
         for(const {id,label,provider,state,revision,source:origin,organizationId,url} of rows){
           const row=make('section'),info=make('span'),actions=make('div')
           info.append(make('strong',(providers[provider]||provider)+' · '+label),make('small',[synced?'Console':say('directApps'),origin,organizationId,state].filter(Boolean).join(' · ')))
@@ -324,7 +333,8 @@ const ui=(()=>{
             result.className='app-preview'
             if(tools?.length){
               const select=make('select'),description=make('pre'),args=make('textarea'),output=make('pre')
-              const spec=make('details')
+              const spec=make('details'),form=make('div')
+              form.className='tool-fields'
               spec.append(make('summary',t('Tool description and input schema','工具说明和输入格式')),description)
               select.ariaLabel='MCP'
               args.ariaLabel='JSON'
@@ -332,10 +342,11 @@ const ui=(()=>{
               select.onchange=()=>{
                 const tool=tools[Number(select.value)]
                 description.textContent=tool.description+'\n'+tool.schema
-                args.value='{}';output.textContent=''
+                args.value='{}';output.textContent='';output.removeAttribute('role')
+                if(starter)starter.fields(tool,args,form)
               }
               select.onchange()
-              result.append(select,spec,make('small',t('Arguments · JSON','参数 · JSON')),args,execute(t('Run tool','运行工具'),async()=>{
+              result.append(select,spec,form,make('small',t('Arguments · JSON','参数 · JSON')),args,execute(t('Run tool','运行工具'),async()=>{
                 const tool=tools[Number(select.value)].name,params=JSON.parse(args.value)
                 if(!confirm([url,tool,JSON.stringify(params,null,2)].join('\n')))return
                 const reply=await call(source,{action:'invoke',id,provider,url,tool,args:params})
@@ -393,13 +404,13 @@ const ui=(()=>{
       section=next
       for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.section===section))
       list.replaceChildren()
-      if(section==='list'){showSources();applications(ticket)}
+      if(section==='list'){if(desktop)showSources();applications(ticket)}
       status.textContent='…'
       try{
         const {items,binding}=await run({action:section})
         if(ticket!==generation)return
         if(section==='list')marketplace(ticket,binding)
-        status.textContent=items.length?'':say('emptyList')
+        status.textContent=items.length||section==='list'?'':say('emptyList')
         for(const item of items){
           const row=make('section'),info=make('span'),actions=make('div')
           row.append(info,actions)
@@ -458,6 +469,7 @@ const ui=(()=>{
         status.textContent=say('unavailable')
         const missing=e.message==='404'||e.message?.endsWith('Error: setup')||e.message==='setup'
         if(missing)status.textContent=section==='list'?'':say('onboard')
+        if(section==='list'&&!desktop){if(status.textContent)list.append(make('small',status.textContent));status.textContent=''}
         if(missing&&section==='list')list.append(button(say('setup'),setup),button(say('browse'),browse))
         else list.append(missing?button(say('setup'),setup):button(say('retry'),()=>show()))
       }

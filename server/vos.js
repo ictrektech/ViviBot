@@ -370,15 +370,7 @@ const listConnectors=$('connectors').onclick
 $('connectors').onclick=()=>{
   listConnectors()
   const box=$('catalog')
-  const msg=[
-    'OpenBot is optional. Link an organization and API token to use its apps. OpenChamber and V-Scheduler work without it.',
-    '本机的 OpenChamber 和 V-Scheduler 无需绑定。只有使用 OpenBot 里的应用时，才需要连接外部服务，填写组织 ID 和 API 令牌。',
-    '本機 OpenChamber 和 V-Scheduler 無需綁定。僅使用 OpenBot 的應用時，才需填寫組織 ID 和 API 權杖。',
-    'OpenBot のアプリを使う場合のみ組織 ID と API トークンが必要です。OpenChamber と V-Scheduler には不要です。',
-    'OpenBot 앱을 사용할 때만 조직 ID와 API 토큰이 필요합니다. OpenChamber와 V-Scheduler에는 필요하지 않습니다.',
-    'ID организации и токен API нужны только для приложений OpenBot. OpenChamber и V-Scheduler работают без них.',
-    'Seules les applications OpenBot nécessitent un identifiant d’organisation et un jeton API. OpenChamber et V-Scheduler fonctionnent sans eux.'
-  ][ui.index()]
+  const msg=vosDiscovery.tr('Connect directly without OpenBot. Review the address and arguments before running a tool.|直连无需登录 OpenBot。运行工具前请核对服务地址和参数。|直連無需登入 OpenBot。執行前請核對網址與參數。|OpenBot なしで接続できます。実行前に URL と引数を確認してください。|OpenBot 없이 연결합니다. 실행 전 주소와 인수를 확인하세요.|Прямой доступ без OpenBot. Проверьте адрес и параметры перед запуском.|Accès direct sans OpenBot. Vérifiez l’adresse et les paramètres avant exécution.')
   box.querySelector('h2').textContent=ui.say('connectors')
   box.querySelector('p').textContent=msg
 }
@@ -425,3 +417,5 @@ if(spaceFrame?.dataset.vaiWorkspace==='1'){
     }
   })
 }
+
+window.viviWorkspace.serviceLinks=async()=>(await api('status')).links

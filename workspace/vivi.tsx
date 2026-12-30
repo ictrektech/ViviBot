@@ -41,6 +41,34 @@ function Computer({say}){
   return <><button disabled={state==='…'} onClick={async()=>{set('…');set(await bridge.computer())}}>{say('check')}</button>
     <p role="status">{state&&state!=='…'?say(state):state}</p></>
 }
+function Services({engine,choose,manage}){
+  const {tr}=window.vosDiscovery
+  const model=node('model')
+  const [links,setLinks]=React.useState(null)
+  React.useEffect(()=>{
+    let active=true
+    bridge.serviceLinks().then(rows=>{if(active)setLinks(rows||[])}).catch(()=>{})
+    return ()=>{active=false}
+  },[engine.value])
+  const choices=Array.from(model.options).filter(o=>o.value&&!o.disabled)
+  return <div className="vivi-services">{Array.from(engine.options).filter(o=>!o.hidden).map(item=>{
+    const current=item.value===engine.value
+    const local=['OpenChamber','V-Scheduler'].includes(item.value)
+    const link=links?.find(row=>row.engine===item.value)
+    const detail=item.value==='OpenChamber'?tr('Projects and tools|项目与工具调用|專案和工具|プロジェクトとツール|프로젝트와 도구|Проекты и инструменты|Projets et outils'):
+      item.value==='V-Scheduler'?tr('Chat with VOS models|使用 VOS 模型对话|使用 VOS 模型對話|VOS モデルと会話|VOS 모델 채팅|Чат с моделями VOS|Chat avec les modèles VOS'):
+      link?.target||tr('External service|外部服务|外部服務|外部サービス|외부 서비스|Внешний сервис|Service externe')
+    return <section key={item.value} aria-current={current}>
+      <button disabled={engine.disabled} onClick={()=>choose(item.value)}><span>{item.text}<small>{detail}</small></span>{current&&'✓'}</button>
+      {current&&local&&<>{bridge.ready()&&choices.length>0&&<select aria-label={node('modelLabel').textContent} value={model.value} onChange={e=>{
+        model.value=e.target.value
+        model.dispatchEvent(new Event('change',{bubbles:true}))
+      }}>{choices.map(o=><option key={o.value} value={o.value}>{o.text}</option>)}</select>}
+      <button disabled={engine.disabled||node('reload').disabled} onClick={()=>node('reload').click()}>↻ {node('reload').ariaLabel}</button></>}
+      {!local&&<button disabled={engine.disabled} onClick={()=>choose(item.value,true)}>{manage}</button>}
+    </section>
+  })}</div>
+}
 function Directory({locale}){
   const root=React.useRef<HTMLDivElement>(null)
   React.useEffect(()=>{
@@ -104,7 +132,8 @@ function Workspace(){
             <span>{row.title}<small>{row.model}</small></span>
           </button>)}
         </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{engine.value} · {say('manage')}</button>)}
-        {view==='services'&&Array.from(engine.options).filter(o=>!o.hidden).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
+        {view==='services'&&!desktop&&<Services engine={engine} choose={choose} manage={say('manage')}/>}
+        {view==='services'&&desktop&&Array.from(engine.options).filter(o=>!o.hidden).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
         {view==='apps'&&<Directory locale={bridge.locale()}/>}
         {view==='devices'&&<button onClick={()=>{compact();desktop?bridge.devices():node('manage').click()}}>VOS · {say('devices')}</button>}
         {view==='cloud'&&<>{desktop?<p>{say('remote')}</p>:<><p>{say('auth')}</p><Computer say={say}/></>}<button disabled={engine.disabled||node('settings').disabled} onClick={()=>{compact();bridge.configureExternal()}}>OpenBot · {say('manage')}</button></>}

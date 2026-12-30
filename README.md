@@ -137,3 +137,5 @@ On desktop, use + Gmail or + Outlook to sign in. Successful sign-in adds the mai
 「同步连接到 Console」会共享备注、服务类型及适用的 MCP 地址。不要把密钥写入备注或地址。其他设备需要 Console 连接接口可用并取得短期授权，或由用户重新授权。本机与 Console 需分别断开，彻底撤销授权请到服务商的设置中操作。直连无需登录 OpenBot。在 OpenBot 的全部连接器目录可按组织权限查找并添加应用。这里的 API Key 选项仍由组织的集成服务提供。
 
 桌面端点 + Gmail 或 + Outlook 登录，成功后邮箱自动出现在侧栏 Mail。Gmail 需配置 Google 桌面 OAuth 客户端或在 Mail 使用应用专用密码。VOS 不添加 Mail 侧栏。
+
+VOS · Services shows the active local model and external connection settings. Apps → Connectors → Public tools offers Microsoft Learn, DeepWiki, Context7, Cloudflare Docs and grep.app without OpenBot. Verify the HTTPS destination, preview a tool, fill required text fields or edit JSON, then confirm the data sent. Service tokens and Console sharing are separate. Public API unchanged.
