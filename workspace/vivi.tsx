@@ -11,7 +11,7 @@ const labels = {
   setup:['Connect OpenBot first','请先连接 OpenBot','請先連線 OpenBot','OpenBot に接続してください','OpenBot 연결 필요','Подключите OpenBot','Connectez OpenBot'],
   bot:['Select a bot first','请先指定 Bot','請先指定 Bot','Bot を選択','봇 선택 필요','Выберите бота','Sélectionnez un bot'],
   denied:['Access denied','未获授权','未獲授權','未承認','권한 없음','Нет доступа','Accès refusé'],
-  absent:['No computer','未配置云电脑','未設定雲端電腦','未設定','미설정','Не настроен','Non configuré'],
+  absent:['Not running','未运行','未執行','停止中','실행 중지','Остановлен','À l’arrêt'],
   starting:['Starting','启动中','啟動中','起動中','시작 중','Запуск','Démarrage'],
   ready:['Ready','就绪','就緒','準備完了','준비됨','Готов','Prêt'],
   unreachable:['Unreachable','无法连接','無法連線','接続不可','연결 불가','Нет связи','Inaccessible'],

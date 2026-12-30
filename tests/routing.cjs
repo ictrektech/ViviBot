@@ -50,11 +50,17 @@ const {randomUUID}=require('node:crypto')
       attachIframe:()=>Object.assign(()=>{},{status:'attached'})
     }}
   })
+  let firstDocument=true
   let started=false,projects=[],mkdir=0
   page.once('dialog',async d=>{if(d.type()==='confirm'&&d.message().includes('ViviBot'))await d.accept();else await d.dismiss()})
   await page.route('**/app/com.ictrek.openchamber/**',async route=>{
     const req=route.request(),url=req.url()
     assert.ok(!req.headers().authorization)
+    if(url.endsWith('openchamber/')&&firstDocument){
+      firstDocument=false
+      return route.fulfill({contentType:'text/html',body:'<script>window.openchamberVosReady=new Promise(()=>{});window.__OPENCHAMBER_API_BASE_URL__=location.origin+"/app/com.ictrek.openchamber/runtime/stale";setTimeout(()=>location.reload(),600)</script>'})
+    }
+    assert.ok(!url.includes('/runtime/stale/'))
     if(url.endsWith('openchamber/'))return route.fulfill({contentType:'text/html',body:'<script>window.openchamberVosReady=Promise.resolve();window.__OPENCHAMBER_API_BASE_URL__=location.origin+"/app/com.ictrek.openchamber/runtime/one"</script>'})
     if(url.endsWith('/fs/mkdir')){
       assert.deepEqual(req.postDataJSON(),{path:'/authorized/chats/ViviBot'})

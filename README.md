@@ -86,6 +86,6 @@ Chats → New chat. Up to 40 successful local chats remain available during this
 
 GET /app/com.ictrek.vivibot/api/computer · Authorization: Bearer &lt;VOS_ACCESS_TOKEN&gt; · 200 application/json {"state":"ready"}
 
-云电脑 → 查看状态。仅查询当前账号已授权的 OpenBot Bot，不创建或唤醒云电脑。需要时点连接设置，指定组织、Bot 和已授权的对话。无参数、无请求体，超时 10 秒。absent 未配置，starting 启动中，ready 就绪，unreachable 不可达，failed 失败，unknown 未知。错误返回 {}。401 重新登录，403 设备令牌或无权限，404 未连接，409 缺少 Bot ID，503 上游失败或响应不匹配，请检查授权并重试。
+云电脑 → 查看状态。仅查询当前账号已授权的 OpenBot Bot，不创建或唤醒云电脑。需要时点连接设置，指定组织、Bot 和已授权的对话。无参数、无请求体，超时 10 秒。absent 未运行，starting 启动中，ready 就绪，unreachable 不可达，failed 失败，unknown 未知。错误返回 {}。401 重新登录，403 设备令牌或无权限，404 未连接，409 缺少 Bot ID，503 上游失败或响应不匹配，请检查授权并重试。
 
-Cloud PC → Check status reads the signed-in user's configured OpenBot computer without creating or waking it. Use Connection settings to select the organization, bot and authorized conversation. No parameters or body. Timeout 10 seconds. States are absent (no computer), starting, ready, unreachable, failed or unknown. Errors return {}. Sign in again on 401. A device token or denied access returns 403. Connect OpenBot on 404, specify Bot ID on 409, and check authorization and retry on 503 (upstream failure or mismatched response).
+Cloud PC → Check status reads the signed-in user's configured OpenBot computer without creating or waking it. Use Connection settings to select the organization, bot and authorized conversation. No parameters or body. Timeout 10 seconds. States are absent (not running), starting, ready, unreachable, failed or unknown. Errors return {}. Sign in again on 401. A device token or denied access returns 403. Connect OpenBot on 404, specify Bot ID on 409, and check authorization and retry on 503 (upstream failure or mismatched response).

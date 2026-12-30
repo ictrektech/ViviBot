@@ -62,12 +62,23 @@ const localChat=(()=>{
     a.detach=apps.attachIframe(frame,{appId,pageId})
     if(!['attached','already-attached'].includes(a.detach?.status))throw Error()
     const runtime=()=>frame.contentWindow?.__OPENCHAMBER_API_BASE_URL__
-    for(let i=0;i<240&&live===a&&!runtime();i++)await pause(250)
-    // An existing cookie may belong to the previous VOS account until the bridge finishes.
-    const ready=frame.contentWindow?.openchamberVosReady
-    if(!ready)throw Error()
-    await Promise.race([ready,pause(60000).then(()=>{throw Error()})])
-    const base=new URL(runtime())
+    // A stale VOS cookie makes the bridge reload and leave its old sign-in
+    // promise pending. Follow the new document without reusing its predecessor's URL.
+    const deadline=Date.now()+90000
+    let base
+    while(live===a&&Date.now()<deadline){
+      const doc=frame.contentDocument
+      const ready=frame.contentWindow?.openchamberVosReady
+      if(!ready||!runtime()){await pause(200);continue}
+      let done=false,failure=false
+      Promise.resolve(ready).then(()=>{done=true},()=>{failure=true})
+      const same=()=>live===a&&frame.contentDocument===doc&&frame.contentWindow?.openchamberVosReady===ready
+      while(!done&&!failure&&same()&&Date.now()<deadline)await pause(100)
+      if(!same())continue
+      if(failure)throw Error('401')
+      if(done&&runtime()){base=new URL(runtime());break}
+    }
+    if(!base)throw Error('timeout')
     if(base.origin!==location.origin||!/^\/app\/com\.ictrek\.openchamber\/runtime\/[\w-]+$/.test(base.pathname)||base.search||base.hash)throw Error()
     a.call=async(path,body)=>{
       if((await platform.getState()).user?.sub!==subject||live!==a||runtime()!==base.href)throw Error('401')
@@ -159,7 +170,8 @@ const localChat=(()=>{
         card.append(b)
       }
       $('thread').replaceChildren(card)
-      $('status').textContent=e.message==='project'?t('Create a project in OpenChamber, then reconnect.','请先在 OpenChamber 创建项目，再重新连接。'):
+      $('status').textContent=e.message==='401'?t('Reopen from VOS to sign in','请从 VOS 重新打开并授权'):
+        e.message==='project'?t('Create a project in OpenChamber, then reconnect.','请先在 OpenChamber 创建项目，再重新连接。'):
         e.message==='empty'?t('No chat models available','暂无可用对话模型'):name+t(' unavailable. Check installation and VOS permissions, then reconnect.',' 无法连接，请检查安装和 VOS 授权后重新连接。')
     }
   }
