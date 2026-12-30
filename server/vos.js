@@ -68,6 +68,8 @@ $('message').onkeydown=e=>{
 action('settings',()=>{
   if(!current)return
   const config=current.links.find(row=>row.engine===selected)
+  $('services').hidden=selected!=='OpenBot'
+  $('serviceList').textContent=''
   const model=selected!=='OpenBot'
   $('hint').textContent=t('Changing the connection deletes its history. Model calls may incur charges.','更换连接会清空对应历史记录，模型调用可能产生费用。')
   $('name').textContent=$('engine').selectedOptions[0].text
@@ -194,3 +196,62 @@ quote.onclick=async()=>{
 }
 
 $('guide').textContent=t('Guide and API','使用说明与 API')
+
+$('services').textContent=t('Refresh my OpenBot services','刷新我的 OpenBot 服务')
+let serviceRequest=0
+function resetServices(){serviceRequest++;$('serviceList').textContent='';$('services').disabled=false}
+for(const field of ['origin','org','token'])$(field).addEventListener('input',resetServices)
+$('panel').addEventListener('close',resetServices)
+$('services').onclick=async()=>{
+  const id=++serviceRequest
+  $('services').disabled=true
+  const area=$('serviceList')
+  area.textContent='…'
+  try{
+    const {items}=await api('services')
+    if(id!==serviceRequest)return
+    area.textContent=items.map(i=>i.appId+' · '+(i.revoked?t('Revoked','已撤销'):t('Connected','已连接'))).join(' / ')||t('No personal connections','没有个人连接')
+  }catch{
+    if(id===serviceRequest)area.textContent=t('Check the OpenBot connection','请检查 OpenBot 连接')
+  }finally{if(id===serviceRequest)$('services').disabled=false}
+}
+
+// The VOS proxy validates the current binding and manages the service lease.
+async function platform(path,method='GET'){
+  if(!token||token.startsWith('vb_'))throw Error('401')
+  const response=await fetch('/v1000/vivi/'+path,{method,redirect:'error',credentials:'omit',cache:'no-store',
+    headers:{Authorization:'Bearer '+token,...(method==='GET'?{}:{'Idempotency-Key':crypto.getRandomValues(new Uint32Array(4)).join('-')})},
+    signal:AbortSignal.timeout(10000)})
+  if(!response.ok)throw Error('unavailable')
+  if(response.status===204)return {}
+  return response.json()
+}
+for(const [id,en,zh,method] of [['discover','Refresh Console devices','刷新 Console 设备','GET'],['publish','Share this service with my account','向我的账号登记本服务','PUT'],['unpublish','Stop sharing','取消登记','DELETE']]){
+  $(id).textContent=t(en,zh)
+  $(id).onclick=async()=>{
+    const area=$('directory')
+    area.textContent='…'
+    for(const key of ['discover','publish','unpublish'])$(key).disabled=true
+    try{
+      if(method!=='GET'){
+        await platform('instances/com.ictrek.vivibot',method)
+        area.textContent=method==='PUT'?t('Registered','已登记'):t('Removed','已取消登记')
+        return
+      }
+      const rows=[],seen=new Set()
+      let cursor=''
+      do{
+        if(seen.has(cursor)||seen.size>=100)throw Error('cursor')
+        seen.add(cursor)
+        const page=await platform('devices?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''))
+        for(const d of page.devices){
+          const states=d.instances.map(i=>i.app+' · '+(Date.parse(i.leaseExpiresAt)>Date.parse(page.serverTime)?i.state:'offline'))
+          rows.push([d.displayName,d.online?t('Online','在线'):t('Offline','离线'),...states].join(' · '))
+        }
+        cursor=page.nextCursor
+      }while(cursor)
+      area.textContent=rows.join(' / ')||t('No devices','没有设备')
+    }catch{area.textContent=t('Check the Console binding and VOS proxy availability.','请检查 Console 绑定和 VOS 代理是否可用。')}
+    finally{for(const key of ['discover','publish','unpublish'])$(key).disabled=false}
+  }
+}

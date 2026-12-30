@@ -33,3 +33,19 @@ test('isolates user, grants, revocation, redirect and idempotency',async()=>{
  assert.throws(()=>h.session(pair.token),{status:401})
  h.close()
 })
+
+test('personal services are isolated, paginated and redacted',async()=>{
+ const origin='https://example.org'
+ const r=hub(':memory:',[origin],async(url,opts)=>{
+   assert.equal(opts.headers.Authorization,'Bearer example')
+   assert.equal(opts.redirect,'error')
+   assert.ok(url.startsWith(origin+'/api/v2/organizations/org/people/me/connections'))
+   const revoked=url.endsWith('?cursor=a%2Bb')
+   return Response.json({connections:[{appId:revoked?'calendar':'mail',revoked,scope:'secret'}],nextCursor:revoked?null:'a+b'})
+ }).route
+ const a={owner:'a'}
+ r(a,'POST','links',{origin,engine:'OpenBot',target:'demo',org:'org',token:'example'})
+ assert.throws(()=>r({owner:'b'},'GET','services'),{status:404})
+ assert.throws(()=>r({...a,id:'paired'},'GET','services'),{status:403})
+ assert.deepEqual(await r(a,'GET','services'),{items:[{appId:'mail',revoked:false},{appId:'calendar',revoked:true}]})
+})

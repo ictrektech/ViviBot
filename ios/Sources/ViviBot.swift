@@ -206,7 +206,7 @@ private struct Setup:View {
                     Label(engine.instructions,systemImage:engine.symbol)
                         .font(.callout).padding(.vertical,6)
                 }.listRowBackground(Color.clear)
-
+                DirectorySection()
                 Section {
                     if engine == .vos {
                         Link(destination: URL(string:"https://console.ictrek.com/console/devices/list")!) {
@@ -227,6 +227,7 @@ private struct Setup:View {
                             Text("OpenCode").tag("Zen")
                         }
                     }
+                    if engine == .openBot { ServiceList(config:value).id([value.origin,value.org,value.token]) }
                     SecureField(engine == .vos ? t("Device token","设备令牌") : "API Key",text:$value.token)
                         .onChange(of:value.token){_,_ in ids=[];error=""}
                     if direct {
