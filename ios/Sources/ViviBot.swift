@@ -286,7 +286,8 @@ private struct VOSLogin:View {
     @State private var busy=false
     @State private var notice=""
     @State private var pairing=false
-    func connect() {
+    @State private var saved=Connection.load(.vos)
+    func connect(reuse:Bool=false) {
         let origin=value.origin
         let name=username, secret=password, token=value.token
         busy=true;ready=false;notice="";options=[:]
@@ -294,7 +295,10 @@ private struct VOSLogin:View {
             defer {busy=false;password=""}
             do {
                 var c=value
-                if !pairing {c=try await Client.login(origin:origin,username:name,password:secret)}
+                if reuse {
+                    guard let saved, saved.origin==origin else {throw Failure.invalid}
+                    c=saved
+                } else if !pairing {c=try await Client.login(origin:origin,username:name,password:secret)}
                 else if !token.hasPrefix("vb_") {throw Failure.invalid}
                 let rows=try await Client(engine:.vos,config:c).vosOptions()
                 guard origin==value.origin else {return}
@@ -308,6 +312,11 @@ private struct VOSLogin:View {
     }
     var body:some View {
         Group {
+            if !pairing, let saved, saved.origin==value.origin, username.isEmpty, password.isEmpty {
+                Button {connect(reuse:true)} label:{
+                    Label(t("Load models with saved session","使用已保存的登录加载模型"),systemImage:"arrow.clockwise")
+                }
+            }
             if pairing {SecureField(t("Device token","设备令牌"),text:$value.token)}
             else {
                 TextField(t("VOS username","VOS 用户名"),text:$username).textContentType(.username)
@@ -325,6 +334,9 @@ private struct VOSLogin:View {
                 pairing.toggle();value.token="";password="";ready=false;notice=""
             }
         }.disabled(busy)
+        .onChange(of:value.origin){_,_ in
+            password="";options=[:];ready=false;notice=""
+        }
         .onChange(of:username){_,_ in ready=false}
         .onChange(of:password){_,p in if !p.isEmpty {ready=false}}
         .onChange(of:value.token){_,token in if pairing {ready=false}}

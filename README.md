@@ -2,6 +2,10 @@
 
 [中文使用说明](ictrek.app/src/README.zh-CN.md) · [English guide](ictrek.app/src/README.en.md) · [VOS API](server/guide.html)
 
+On iOS, open VOS → Settings → Load models with saved session to change the model on the same NAS. If your session expired, sign in again. Changing the address clears the password and the model list.
+
+在 iOS 打开 VOS → 设置 → 使用已保存的登录加载模型，即可在同一台 NAS 上切换模型。会话过期后请重新登录。修改主机地址会清空待提交的密码和模型列表。
+
 On iOS select Token Mesh → Settings → sign in with Console or import an API key → Load chat models → Save. Direct credentials use device-only Keychain storage. To reuse a NAS connection, select VOS and enter the HTTPS origin and the paired device token. OpenBot uses its own service credentials. OpenCode is a separate free Q&A option when VOS is unavailable.
 
 Desktop integrations embed the chat in the active workspace. Local execution uses the host adapter where supported. Direct credentials use Electron safeStorage. Use the same key on multiple devices or create a separate key for each. Quoting the active conversation adds an editable excerpt to the draft. Review before sending.
