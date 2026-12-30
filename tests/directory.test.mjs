@@ -102,3 +102,55 @@ test('linked hosts revalidate the account and model before a prompt',async()=>{
  await assert.rejects(api('catalogue',{id}),/removed/)
  assert.equal(sent,1)
 })
+
+test('workspace scopes approvals, renders artifact text and limits permitted commands',async()=>{
+  const {connectors}=await import('../desktop/directory.mjs')
+  const config={engine:'OpenBot',origin:'https://example.org',org:'org',token:'fixture',target:'chat'}
+  let binding
+  const call=input=>connectors(config,{binding,...input},async(url,opts)=>{
+    const path=new URL(url).pathname.split('/org/')[1]
+    assert.equal(opts.redirect,'error')
+    if(path==='bots')return Response.json({bots:[{id:'a',name:'Other',pinned:false},{id:'b',name:'Test',endpoint:'private',pinned:true}]})
+    if(path==='bots/b/unpin'){assert.equal(opts.method,'POST');return Response.json({})}
+    if(path==='people/me/approvals')return Response.json({approvals:[
+      {id:'a',status:'pending',action:{toolRef:'read'},allowedDecisions:['allow_once','allow_always','deny']},
+      {id:'b',status:'completed',action:{}}]})
+    if(path==='people/me/approvals/a/decide'){
+      assert.deepEqual(JSON.parse(opts.body),{decision:'deny'})
+      assert.ok(opts.headers['Idempotency-Key'])
+      return Response.json({id:'a',decision:'deny'})
+    }
+    if(path==='artifacts/r/content')return Response.json({artifactId:'r',content:{markdown:'<script>test</script>'}})
+    throw Error('unexpected')
+  })
+  const list=await call({action:'bots'})
+  binding=list.binding
+  assert.deepEqual(list.items.map(row=>row.id),["b","a"])
+  assert.equal(list.items[0].endpoint,undefined)
+  await assert.rejects(connectors({...config,org:'another'},{action:'pin',id:'b',binding}),/stale/)
+  assert.equal((await call({action:'unpin',id:'b'})).next,'refresh')
+  const rows=(await call({action:'approvals'})).items
+  assert.equal(rows.length,1)
+  assert.deepEqual(rows[0].choices,['allow_once','allow_always','deny'])
+  assert.equal((await call({action:'decide',id:'a',decision:'deny'})).next,'refresh')
+  assert.equal((await call({action:'content',id:'r'})).text,'<script>test</script>')
+  await assert.rejects(call({action:'decide',id:'a',decision:'unsupported'}),/invalid/)
+  await assert.rejects(call({action:'content',id:'..'}),/invalid/)
+})
+
+test('a timed out write reuses its key until acknowledged', async()=>{
+  const {connectors}=await import('../desktop/directory.mjs')
+  const config={engine:'OpenBot',origin:'https://example.org',org:'org',token:'fixture',target:'chat'}
+  const {binding}=await connectors(config,{action:'bots'},async()=>Response.json({bots:[]}))
+  const keys=[]
+  const pin=()=>connectors(config,{binding,action:'pin',id:'one'},async(url,opts)=>{
+    keys.push(opts.headers['Idempotency-Key'])
+    if(keys.length===1)throw Error('timeout')
+    return Response.json({})
+  })
+  await assert.rejects(pin(),/timeout/)
+  await pin()
+  await pin()
+  assert.equal(keys[0],keys[1])
+  assert.notEqual(keys[1],keys[2])
+})

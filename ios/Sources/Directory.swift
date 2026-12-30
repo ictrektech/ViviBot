@@ -117,24 +117,11 @@ struct DirectorySection:View {
     }
 }
 
-extension Client {
-    func openBotPages(_ resource:String, key:String) async throws -> [Object] {
-        var result=[Object](), cursor="", seen=Set<String>()
-        repeat {
-            guard seen.insert(cursor).inserted, seen.count<=100 else {throw Failure.invalid}
-            let query=cursor.isEmpty ? "" : "?cursor="+(cursor.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? "")
-            let page=try await call("/api/v2/organizations/"+config.org+"/"+resource+query)
-            guard let rows=page[key] as? [Object] else {throw Failure.invalid}
-            result += rows
-            cursor=page["nextCursor"] as? String ?? ""
-        } while !cursor.isEmpty
-        return result
-    }
-}
-
 struct ServiceList:View {
     let config:Connection
     @Binding var selection:Connection
+    var appsOnly=false
+    var filter=""
     @State private var chats=[Client.Object]()
     @State private var apps=[Client.Object]()
     @State private var connected=Set<String>()
@@ -183,6 +170,7 @@ struct ServiceList:View {
     }
     var body:some View {
         Group {
+            if !appsOnly {
             Button(t("Choose an OpenBot conversation","选择 OpenBot 对话")){perform("chats")}
             ForEach(chats.indices,id:\.self){ i in
                 let row=chats[i]
@@ -195,10 +183,12 @@ struct ServiceList:View {
                     Label(row["name"] as? String ?? id,systemImage:selection.target==id ? "checkmark.circle.fill":"bubble.left")
                 }
             }
-            Button(t("Refresh connectors","刷新连接器")){perform("list")}
+            }
+            Button(t("Refresh connectors","刷新连接器")){perform("list")}.onAppear{if appsOnly && apps.isEmpty{perform("list")}}
             ForEach(apps.indices,id:\.self){ i in
                 let app=apps[i]
                 let id=app["id"] as? String ?? ""
+                if filter.isEmpty || (app["title"] as? String ?? id).localizedCaseInsensitiveContains(filter){
                 HStack {
                     Text(app["title"] as? String ?? id)
                     Spacer()
@@ -207,12 +197,127 @@ struct ServiceList:View {
                     else if pending==id {Button(t("Check authorization","检查授权")){perform("confirm",id:id)}}
                     else {Button(t("Connect","连接")){perform("connect",id:id)}}
                 }
+                }
             }
             if busy {ProgressView()}
             if !notice.isEmpty {Text(notice).font(.footnote)}
         }.disabled(busy || config.org.isEmpty || config.token.isEmpty)
         if config.origin==Endpoint.openBot.initial {
             Link(t("Manage access in OpenBot","在 OpenBot 管理授权"),destination:URL(string:"https://my.open.bot/connections")!)
+        }
+    }
+}
+
+private enum WorkArea:String, CaseIterable {
+    case apps, bots, approvals, artifacts
+    var label:String {
+        switch self {
+        case .apps:return t("Apps","应用")
+        case .bots:return t("Bots","机器人")
+        case .approvals:return t("Needs you","待审批")
+        case .artifacts:return t("Artifacts","成果")
+        }
+    }
+    var path:String { self == .approvals ? "people/me/approvals" : rawValue }
+}
+
+struct OpenBotWorkspace:View {
+    let config:Connection
+    @State private var area=WorkArea.apps
+    @State private var items=[Client.Object]()
+    @State private var query=""
+    @State private var notice=""
+    @State private var loading=false
+    @State private var action=""
+    @State private var chosen=""
+    @State private var confirm=false
+    @State private var revision=UUID()
+    @State private var preview=""
+    @State private var showPreview=false
+    private var client:Client {Client(engine:.openBot,config:config)}
+    private var decisions:[String:String] {
+        ["allow_conversation":t("Allow for this conversation","允许本次对话内的同类操作"),"allow_always":t("Always allow and save rule","始终允许并保存规则"),"allow_once":t("Allow once","仅允许这一次"),"deny":t("Deny","拒绝"),"handled":t("I handled this","我已自行处理")]
+    }
+    private func json(_ value:Any?) -> String {
+        guard let value else{return ""}
+        if let s=value as? String{return s}
+        guard JSONSerialization.isValidJSONObject(value),
+              let data=try? JSONSerialization.data(withJSONObject:value,options:[.prettyPrinted,.sortedKeys]) else{return String(describing:value)}
+        return String(decoding:data,as:UTF8.self)
+    }
+    @MainActor private func load(_ command:String="",id:String="") async {
+        let request=UUID(),current=area
+        revision=request;loading=true;notice=""
+        defer {if request==revision {loading=false}}
+        do {
+            if !command.isEmpty {
+                guard Connection.valid(id) else{throw Failure.invalid}
+                let data=try await client.workspaceAction(command,id:id)
+                if command=="content",revision==request {
+                    preview=json(data["markdown"] ?? data["source"] ?? data);showPreview=true
+                    return
+                }
+            }
+            guard current != .apps else{return}
+            let result=try await client.openBotPages(current.path,key:current.rawValue)
+            guard request==revision,!Task.isCancelled else{return}
+            items=result.filter{Connection.valid($0["id"] as? String ?? "") && (current != .approvals || $0["status"] as? String=="pending")}
+        } catch {
+            if request==revision {items=[];notice=t("Could not verify the result. Refresh before retrying.","无法确认结果，请先刷新再重试。")}
+        }
+    }
+    @ViewBuilder private func row(_ item:Client.Object) -> some View {
+        let id=item["id"] as? String ?? ""
+        let info=item["action"] as? Client.Object ?? [:]
+        let title=(item["name"] ?? item["title"] ?? info["toolRef"]) as? String ?? id
+        if query.isEmpty || title.localizedCaseInsensitiveContains(query){
+            VStack(alignment:.leading,spacing:8){
+                Text(title).font(.headline)
+                if area == .bots {
+                    Text(item["roleDescription"] as? String ?? "").foregroundStyle(.secondary)
+                    let pinned=item["pinned"] as? Bool==true
+                    Button(pinned ? t("Unpin","取消置顶"):t("Pin","置顶")){Task{await load(pinned ? "unpin":"pin",id:id)}}
+                } else if area == .artifacts {
+                    Text(item["kind"] as? String ?? "").foregroundStyle(.secondary)
+                    Button(t("Preview","预览")){Task{await load("content",id:id)}}
+                } else if area == .approvals {
+                    ForEach(["botId","account","effect","scope","threadId","target","args"],id:\.self){key in
+                        if let value=info[key]{Text(key+" · "+json(value)).font(.footnote).textSelection(.enabled)}
+                    }
+                    ForEach(item["allowedDecisions"] as? [String] ?? [],id:\.self){key in
+                        if let label=decisions[key] {
+                            Button(label){chosen=id;action=key;confirm=true}
+                        }
+                    }
+                }
+            }.buttonStyle(.borderless).disabled(loading)
+        }
+    }
+    var body:some View {
+        List {
+            Picker("OpenBot",selection:$area){
+                ForEach(WorkArea.allCases,id:\.self){key in Text(key.label).tag(key)}
+            }.pickerStyle(.segmented).disabled(loading)
+            if area == .apps {
+                ServiceList(config:config,selection:.constant(config),appsOnly:true,filter:query)
+            } else {
+                if loading {ProgressView()}
+                if !notice.isEmpty {Text(notice)}
+                else if !loading && items.isEmpty {Text(t("Nothing here yet","暂无内容")).foregroundStyle(.secondary)}
+                ForEach(items.indices,id:\.self){i in row(items[i])}
+                Button(t("Refresh","刷新")){Task{await load()}}.disabled(loading)
+            }
+        }
+        .navigationTitle("OpenBot").navigationBarTitleDisplayMode(.inline)
+        .searchable(text:$query)
+        .task(id:area){items=[];query="";await load()}
+        .confirmationDialog(decisions[action] ?? "",isPresented:$confirm,titleVisibility:.visible){
+            Button(decisions[action] ?? ""){let key=action,id=chosen;Task{await load(key,id:id)}}
+        } message:{Text(chosen)}
+        .sheet(isPresented:$showPreview){
+            NavigationStack {ScrollView{Text(verbatim:preview).textSelection(.enabled).padding()}.toolbar{
+                Button(t("Done","完成")){showPreview=false}
+            }}
         }
     }
 }

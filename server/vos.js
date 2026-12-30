@@ -75,15 +75,18 @@ $('composer').onsubmit=async e=>{
 $('message').onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('composer').requestSubmit()}
 }
-action('settings',()=>{
+let editing
+action('settings',()=>configure(selected,current))
+function configure(selected,current){
   if(localChat.active(selected))return devices()
   if(!current)return
+  editing=selected
   const config=current.links.find(row=>row.engine===selected)
   $('services').hidden=selected!=='OpenBot'
   $('serviceList').textContent=''
   const model=selected!=='OpenBot'
   $('hint').textContent=t('Changing the connection deletes its history. Model calls may incur charges.','更换连接会清空对应历史记录，模型调用可能产生费用。')
-  $('name').textContent=$('engine').selectedOptions[0].text
+  $('name').textContent=[...$('engine').options].find(option=>option.value===selected).text
   $('origin').parentElement.hidden=model
   $('botField').hidden=model
   $('org').required=!model
@@ -105,21 +108,27 @@ action('settings',()=>{
   $('token').value=$('warning').textContent=''
   $('forget').hidden=!config
   $('panel').showModal()
-})
+}
+async function configureExternal(){
+  try{configure('OpenBot',await api('status'))}catch(error){report(error)}
+}
+async function updatedConnection(){
+  $('panel').close()
+  if(editing==='OpenBot')window.dispatchEvent(new Event('vivi-binding'))
+  if(editing===selected)await refresh()
+}
 $('panel').onclose=()=>{$('token').value=''}
 action('cancel',()=>$('panel').close())
 action('forget',async()=>{
   if(!confirm(t('Remove connection and its task history?','移除连接并删除任务记录？')))return
-  await api('links/'+selected,'DELETE')
-  $('panel').close()
-  await refresh()
+  await api('links/'+editing,'DELETE')
+  await updatedConnection()
 })
 $('config').onsubmit=async e=>{
   e.preventDefault()
   try{
-    await api('links','POST',{engine:selected,...Object.fromEntries(['origin','org','botId','target','token'].map(k=>[k,$(k).value.trim()]))})
-    $('panel').close()
-    await refresh()
+    await api('links','POST',{engine:editing,...Object.fromEntries(['origin','org','botId','target','token'].map(k=>[k,$(k).value.trim()]))})
+    await updatedConnection()
   }catch{$('warning').textContent=t('Check the connection details','请核对连接信息')}
 }
 async function devices(){
@@ -319,9 +328,10 @@ async function observeLocale(){
 observeLocale().catch(()=>{})
 
 // A missing personal OpenBot link is normal for a local VOS user.
-const listConnectors=$('connectors').onclick
+const listConnectors=$('connectors').onclick,refreshDirectory=$('syncApps').onclick
 let catalogRequest=0
 $('connectors').onclick=$('syncApps').onclick=async()=>{
+  if($('catalog').open&&$('apps').querySelector('.bot-tabs'))return refreshDirectory()
   const ticket=++catalogRequest
   const box=$('catalog'),area=$('apps')
   const msg=[
@@ -345,11 +355,7 @@ $('connectors').onclick=$('syncApps').onclick=async()=>{
     button.textContent=ui.say('connect')+' OpenBot'
     button.onclick=async()=>{
       box.close()
-      if($('engine').value!=='OpenBot'){
-        $('engine').value='OpenBot'
-        await $('engine').onchange()
-      }else await refresh().catch(report)
-      if(selected==='OpenBot'&&current)$('settings').click()
+      await configureExternal()
     }
     area.append(button)
   }catch(e){
@@ -362,3 +368,5 @@ window.viviWorkspace.computer=async()=>{
   try{return (await api('computer')).state}
   catch(error){return ({404:'setup',409:'bot',403:'denied'})[error.message]||'unknown'}
 }
+window.viviWorkspace.configureExternal=configureExternal
+window.viviWorkspace.directory=root=>ui.mount(root,configureExternal)

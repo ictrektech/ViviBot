@@ -38,6 +38,15 @@ function Computer({say}){
   return <><button disabled={state==='…'} onClick={async()=>{set('…');set(await bridge.computer())}}>{say('check')}</button>
     <p role="status">{state&&state!=='…'?say(state):state}</p></>
 }
+function Directory({locale}){
+  const root=React.useRef<HTMLDivElement>(null)
+  React.useEffect(()=>{
+    const panel=bridge.directory(root.current)
+    window.addEventListener('vivi-binding',panel.refresh)
+    return ()=>{window.removeEventListener('vivi-binding',panel.refresh);panel.close()}
+  },[locale])
+  return <div ref={root}/>
+}
 function Workspace(){
   const [view,select]=React.useState<View>('chats')
   const [query,search]=React.useState('')
@@ -85,9 +94,9 @@ function Workspace(){
           </button>)}
         </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{engine.value} · {say('manage')}</button>)}
         {view==='services'&&Array.from(engine.options).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
-        {view==='apps'&&<button onClick={()=>{compact();node('connectors').click()}}>OpenBot · {node('connectorLabel').textContent}</button>}
+        {view==='apps'&&<Directory locale={bridge.locale()}/>}
         {view==='devices'&&<button onClick={()=>{compact();node('manage').click()}}>VOS · {say('devices')}</button>}
-        {view==='cloud'&&<><p>{say('auth')}</p><Computer say={say}/><button disabled={engine.disabled||node('settings').disabled} onClick={()=>choose('OpenBot',true)}>OpenBot · {say('manage')}</button></>}
+        {view==='cloud'&&<><p>{say('auth')}</p><Computer say={say}/><button disabled={engine.disabled||node('settings').disabled} onClick={()=>{compact();bridge.configureExternal()}}>OpenBot · {say('manage')}</button></>}
       </div>
     </SectionPanel>}
   </SidebarProvider>

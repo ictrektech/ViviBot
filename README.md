@@ -76,7 +76,7 @@ VOS uses the same OpenBot conversation picker. In OpenBot settings, choose an ap
 
 ### VOS workspace
 
-The VOS build compiles the original OpenBot Strip, StripItem, SidebarProvider, SectionPanel and icon sources in upstream/openbot with the ViviBot adapter in workspace/. The local chat, model picker and connection dialogs still run on the VOS controller. This is a partial port. The upstream approvals, bot editor and artifacts are not provided by this adapter.
+The VOS build compiles the original OpenBot Strip, StripItem, SidebarProvider, SectionPanel and icon sources in upstream/openbot with the ViviBot adapter in workspace/. The local chat, model picker and connection dialogs still run on the VOS controller. This is a partial port. The adapter displays pending approvals, bot pins and read-only artifact previews. It does not include the full bot editor or native artifact editors.
 
 On a Linux build host, run `bash scripts/build-workspace.sh "$HOME/dev/build/vai/vivibot/web"` and set `VIVIBOT_WORKSPACE_DIR=$HOME/dev/build/vai/vivibot/web` for server/main.ts and tests/routing.cjs. The image build includes the assets directly. Refresh the pinned source using scripts/openbot.sh and rebuild the adapter after upstream changes.
 
@@ -89,3 +89,15 @@ GET /app/com.ictrek.vivibot/api/computer · Authorization: Bearer &lt;VOS_ACCESS
 云电脑 → 查看状态。仅查询当前账号已授权的 OpenBot Bot，不创建或唤醒云电脑。需要时点连接设置，指定组织、Bot 和已授权的对话。无参数、无请求体，超时 10 秒。absent 未运行，starting 启动中，ready 就绪，unreachable 不可达，failed 失败，unknown 未知。错误返回 {}。401 重新登录，403 设备令牌或无权限，404 未连接，409 缺少 Bot ID，503 上游失败或响应不匹配，请检查授权并重试。
 
 Cloud PC → Check status reads the signed-in user's configured OpenBot computer without creating or waking it. Use Connection settings to select the organization, bot and authorized conversation. No parameters or body. Timeout 10 seconds. States are absent (not running), starting, ready, unreachable, failed or unknown. Errors return {}. Sign in again on 401. A device token or denied access returns 403. Connect OpenBot on 404, specify Bot ID on 409, and check authorization and retry on 503 (upstream failure or mismatched response).
+
+### OpenBot workspace
+
+In ViviBot, open Connectors. Search for an app, connect it and verify consent after sign-in. Use Bots to pin or unpin a bot, Needs you to inspect a pending request, and Artifacts to preview content as text. Check the tool, account, target and scope before confirming. Always allow saves a rule. These actions require an authorized OpenBot connection. Local VOS chats do not.
+
+在 ViviBot 中打开「连接器」，搜索应用并连接，登录后返回验证。进入「机器人」置顶或取消置顶，在「待审批」查看请求，在「成果」预览文本。确认前核对工具、账号、目标和授权范围。「始终允许」会保存规则。这些操作需要已授权的 OpenBot 连接，本地 VOS 对话无需绑定。
+
+On VOS open Apps in the sidebar. On iOS open the grid in a connected OpenBot chat. Clearing or switching the OpenBot connection invalidates previously loaded actions. Read the in-app API guide before integrating with POST connectors. Request a fresh directory listing and send its binding with each operation.
+
+### Release numbering
+
+Use MAJOR.MINOR.PATCH. Increment PATCH for each release unless the request explicitly names a minor or major release. Track the iOS marketing version in ios/project.yml separately from the monotonically increasing internal upload number.

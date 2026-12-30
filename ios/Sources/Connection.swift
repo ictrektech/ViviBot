@@ -1,5 +1,25 @@
 import Foundation
 import Security
+import CryptoKit
+
+private actor OpenBotWrites {
+    static let shared=OpenBotWrites()
+    private let secret=SymmetricKey(size:.bits256)
+    private var pending=[Data:(String,Date)]()
+    func begin(_ token:String,_ url:String,_ payload:Data)->(Data,String) {
+        let now=Date()
+        pending=pending.filter{$0.value.1 > now}
+        let data=Data(token.utf8)+Data([0])+Data(url.utf8)+Data([0])+payload
+        let id=Data(HMAC<SHA256>.authenticationCode(for:data,using:secret))
+        if let old=pending[id]{return (id,old.0)}
+        let key=UUID().uuidString
+        pending[id]=(key,now.addingTimeInterval(86400))
+        return (id,key)
+    }
+    func finish(_ item:(Data,String)){
+        if pending[item.0]?.0==item.1 {pending[item.0]=nil}
+    }
+}
 
 enum Endpoint: String, Codable {
     case vos = "ViviBot · VOS", openBot = "OpenBot", zen = "OpenCode", mesh = "Token Mesh"
@@ -88,10 +108,16 @@ struct Client {
         guard let url = URL(string:config.origin+path) else {throw Failure.invalid}
         var request = URLRequest(url:url,timeoutInterval:60)
         if !publicRequest {request.setValue("Bearer "+config.token,forHTTPHeaderField:"Authorization")}
+        var write:(Data,String)?
         if let body {
             request.httpMethod="POST"
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            request.httpBody=try JSONSerialization.data(withJSONObject:body)
+            let payload=try JSONSerialization.data(withJSONObject:body,options:.sortedKeys)
+            request.httpBody=payload
+            if engine == .openBot {
+                write=await OpenBotWrites.shared.begin(config.token,url.absoluteString,payload)
+                request.setValue(write?.1,forHTTPHeaderField:"Idempotency-Key")
+            }
         }
         let (bytes,response)=try await transport.bytes(for:request)
         guard let http=response as? HTTPURLResponse else {throw Failure.unknown}
@@ -107,12 +133,14 @@ struct Client {
             }
         }
         guard (200..<300).contains(http.statusCode) else {throw Failure.http(http.statusCode)}
+        let limit=path.hasSuffix("/content") ? 9*1024*1024 : 4_000_000
         var data=Data()
         for try await byte in bytes {
-            guard data.count < 4_000_000 else {throw Failure.invalid}
+            guard data.count < limit else {throw Failure.invalid}
             data.append(byte)
         }
         guard let value=try JSONSerialization.jsonObject(with:data) as? Object else {throw Failure.unknown}
+        if let write {await OpenBotWrites.shared.finish(write)}
         return value
     }
     var modelBase:String { engine == .mesh ? "/v1" : "/inference/openai/v1" }
@@ -257,6 +285,40 @@ extension Client {
                   row["status"] as? String=="completed",let text=row["text"] as? String,!text.isEmpty else {return nil}
             // A group can have several people. Do not claim every person's message as our own.
             return Line(mine:false,text:role=="person" ? (Locale.preferredLanguages.first?.hasPrefix("zh")==true ? "参与者" : "Participant") + " · " + text : text)
+        }
+    }
+}
+
+extension Client {
+    func openBotPages(_ resource:String, key:String) async throws -> [Object] {
+        var result=[Object](), cursor="", seen=Set<String>()
+        repeat {
+            guard seen.insert(cursor).inserted, seen.count<=100 else {throw Failure.invalid}
+            let query=cursor.isEmpty ? "" : "?cursor="+(cursor.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? "")
+            let page=try await call("/api/v2/organizations/"+config.org+"/"+resource+query)
+            guard let rows=page[key] as? [Object] else {throw Failure.invalid}
+            result += rows
+            cursor=page["nextCursor"] as? String ?? ""
+        } while !cursor.isEmpty
+        if key=="bots" {result.sort{ $0["pinned"] as? Bool==true && $1["pinned"] as? Bool != true }}
+        return result
+    }
+
+    func workspaceAction(_ command:String,id:String) async throws -> Object {
+        guard engine == .openBot, Connection.valid(id) else{throw Failure.invalid}
+        let root="/api/v2/organizations/"+config.org+"/"
+        switch command {
+        case "content":
+            let res=try await call(root+"artifacts/"+id+"/content")
+            guard res["artifactId"] as? String == id, let data=res["content"] as? Object else{throw Failure.invalid}
+            return data
+        case "pin","unpin":
+            return try await call(root+"bots/"+id+"/"+command,[:])
+        case "deny","allow_once","allow_conversation","allow_always","handled":
+            let res=try await call(root+"people/me/approvals/"+id+"/decide",["decision":command])
+            guard res["id"] as? String==id,res["decision"] as? String==command else{throw Failure.invalid}
+            return res
+        default:throw Failure.invalid
         }
     }
 }

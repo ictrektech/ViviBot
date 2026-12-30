@@ -67,10 +67,13 @@ test('connector grants stay with the VOS owner and require verified consent',asy
   const r=h.route
   r(owner,'POST','links',{engine:'OpenBot',target:'demo',org:'org',token:'example',origin})
   const phone=h.session(r(owner,'POST','devices',{name:'phone'}).token)
-  const run=(action,who=owner)=>r(who,'POST','connectors',{action,appId:'mail'})
+  let binding
+  const run=(action,who=owner)=>r(who,'POST','connectors',{action,binding,appId:'mail'})
   assert.throws(()=>run('list',phone),{status:403})
   assert.throws(()=>run('list',{owner:'other'}),{status:404})
-  const {items}=await run('list')
+  const list=await run('list')
+  binding=list.binding
+  const {items}=list
   assert.deepEqual(items[0],{appId:'mail',title:'Mail',shared:false,revoked:true})
   assert.equal(items[1].shared,true)
   assert.deepEqual(await run('connect'),{next:'consent',url})
@@ -79,6 +82,8 @@ test('connector grants stay with the VOS owner and require verified consent',asy
   assert.equal((await run('list')).items[0].revoked,false)
   url='http://login.example.org/'
   await assert.rejects(run('connect'),/address/)
+  r(owner,'POST','links',{engine:'OpenBot',target:'demo',org:'another',token:'example',origin})
+  await assert.rejects(run('connect'),{status:409})
 })
 
 test('OpenBot picker scopes saved keys to owner, origin and organization', async()=>{

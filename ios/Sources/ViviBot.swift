@@ -213,6 +213,12 @@ private struct Conversation:View {
         }.tint(scheme == .light ? navy : .cyan)
 
          .toolbar {
+            if engine == .openBot, connected, let config=Connection.load(engine) {
+                ToolbarItem(placement:.topBarTrailing){
+                    NavigationLink {OpenBotWorkspace(config:config)} label:{Image(systemName:"square.grid.2x2")}
+                    .accessibilityLabel(t("OpenBot workspace","OpenBot 工作区"))
+                }
+            }
             ToolbarItem(placement:.topBarTrailing){Button{settings=true}label:{Image(systemName:"slider.horizontal.3")}.accessibilityLabel(t("Settings","设置")).disabled(room.job != nil)}
          }
          .onAppear{connected=Connection.load(engine) != nil}
