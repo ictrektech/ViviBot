@@ -1,0 +1,6 @@
+configs:
+  - name: VIVIBOT_ORIGINS
+    type: string
+    title: {zh-CN: 允许的 Bot 服务, en: Allowed bot services}
+    description: {zh-CN: 用英文逗号分隔可信 HTTPS 源地址，不带路径或结尾斜杠。, en: Comma-separated trusted HTTPS origins without paths or trailing slashes.}
+    default: https://api.open.bot

@@ -1,0 +1,35 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {hub} from '../server/hub.mjs'
+test('isolates user, grants, revocation, redirect and idempotency',async()=>{
+ const a={owner:'a'},b={owner:'b'}
+ const origin='https://example.org'
+ let calls=0
+ const h=hub(':memory:',[origin],async(url,opts)=>{
+   calls++
+   assert.equal(opts.redirect,'error')
+   return Response.json(opts.body?{queued:true}:{messages:[{role:'bot',status:'completed',text:'hi'}]})
+ })
+ const r=h.route
+ const config={origin,engine:'OpenBot',target:'demo',org:'org',token:'example'}
+ assert.throws(()=>r(a,'POST','links',{...config,origin:'https://evil.example'}),{status:403})
+ r(a,'POST','links',config)
+ assert.equal(r(a,'GET','status').links[0].token,undefined)
+ assert.equal(r(b,'GET','status').links.length,0)
+ const pair=r(a,'POST','devices',{name:'phone'})
+ const phone=h.session(pair.token)
+ assert.throws(()=>r(phone,'POST','devices'),{status:403})
+ assert.throws(()=>r(phone,'POST','links',config),{status:403})
+ const req={device:'OpenBot',requestId:'abcdefgh-12345678',text:'hello'}
+ const job=r(phone,'POST','tasks',req)
+ assert.deepEqual(r(phone,'POST','tasks',req),job)
+ assert.throws(()=>r(phone,'POST','tasks',{...req,text:'different'}),{status:409})
+ for(let i=0;i<40&&calls<2;i++)await new Promise(r=>setTimeout(r,100))
+ assert.equal(calls,2)
+ assert.equal(r(a,'GET','tasks/'+job.id).output,'hi')
+ assert.throws(()=>r(b,'GET','tasks/'+job.id),{status:404})
+ assert.throws(()=>r(b,'DELETE','devices/'+pair.id),{status:404})
+ r(a,'DELETE','devices/'+pair.id)
+ assert.throws(()=>h.session(pair.token),{status:401})
+ h.close()
+})

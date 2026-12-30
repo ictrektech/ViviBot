@@ -1,0 +1,108 @@
+x-backend: &backend
+  pull_policy: missing
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 256m
+  pids_limit: 64
+  networks:
+    vos_default:
+      aliases: [vivibot-backend]
+  entrypoint:
+    - /bin/sh
+    - -ec
+    - |
+      fail() { echo 'VOS storage not ready: check the original data mount' >&2; exit 1; }
+      # Reject read-only mounts and an unmounted /share on the root filesystem.
+      awk '$$5 == "/data" && $$6 ~ /^rw(,|$$)/ && $$4 !~ /^\/share\// {ok=1} END {exit !ok}' /proc/self/mountinfo || fail
+      test -w /data || fail
+      # Read and validate the whole identity before publishing either file.
+      node --input-type=commonjs <<'STORAGE' || fail
+      const fs = require('node:fs');
+      const { randomUUID } = require('node:crypto');
+      const marker = '/data/.vos-volume-id';
+      const witness = '/vos-check/id';
+      function identity(path) {
+        const stat = fs.lstatSync(path, { throwIfNoEntry: false });
+        if (!stat) return null;
+        if (!stat.isFile() || stat.size > 37) throw Error('Invalid storage marker');
+        const value = fs.readFileSync(path, 'utf8');
+        if (stat.size === 0) return '';
+        if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\n?$$/.test(value)) {
+          throw Error('Malformed storage marker');
+        }
+        return value.trim();
+      }
+      function publish(path, value) {
+        const temp = path + '.' + randomUUID();
+        const fd = fs.openSync(temp, 'wx', 0o600);
+        try {
+          try {
+            fs.writeFileSync(fd, value + '\n');
+            fs.fsyncSync(fd);
+          } finally {
+            fs.closeSync(fd);
+          }
+          fs.renameSync(temp, path);
+        } catch (error) {
+          fs.rmSync(temp, { force: true });
+          throw error;
+        }
+      }
+      const id = identity(marker);
+      const saved = identity(witness);
+      if (saved !== null) {
+        if (!saved || id !== saved) throw Error('Original storage marker required');
+      } else {
+        // An interrupted first start in older packages left only a zero-byte marker.
+        if (id === '' && fs.readdirSync('/data').length !== 1) {
+          throw Error('Empty storage marker alongside existing data');
+        }
+        const value = id || randomUUID();
+        if (!id) publish(marker, value);
+        publish(witness, value);
+      }
+      STORAGE
+      exec "$$@"
+    - storage-check
+  command: ["node", "server/main.ts"]
+  environment:
+    VIVIBOT_ORIGINS: "${VIVIBOT_ORIGINS:-https://api.open.bot}"
+  volumes:
+    - type: bind
+      source: ${VOS_APP_STORAGE_PATH}/data
+      target: /data
+      bind: {create_host_path: false}
+    - storage-check:/vos-check
+    - type: bind
+      source: /var/run/vos/apps/com.ictrek.vivibot
+      target: /var/run/vos/apps/com.ictrek.vivibot
+      read_only: true
+      bind: {create_host_path: true}
+  labels:
+    - traefik.enable=true
+    - traefik.docker.network=vos_default
+    - traefik.http.routers.vivibot.rule=PathPrefix(`/app/com.ictrek.vivibot/`)
+    - traefik.http.routers.vivibot.service=vivibot
+    - traefik.http.services.vivibot.loadbalancer.server.port=8080
+    - traefik.http.routers.vivibot-top.rule=(Path(`/app/com.ictrek.vivibot`) || Path(`/app/com.ictrek.vivibot/`)) && HeaderRegexp(`Sec-Fetch-Dest`, `document`)
+    - traefik.http.routers.vivibot-top.priority=1000
+    - traefik.http.routers.vivibot-top.service=vivibot
+    - traefik.http.routers.vivibot-top.middlewares=vivibot-redirect
+    - traefik.http.middlewares.vivibot-redirect.redirectregex.regex=^(https?://[^/]+)/app/com\.ictrek\.vivibot/?.*$
+    - traefik.http.middlewares.vivibot-redirect.redirectregex.replacement=$${1}/#/app/app-drawer/com.ictrek.vivibot/vivibot
+    - traefik.http.middlewares.vivibot-redirect.redirectregex.permanent=false
+services:
+  backend-amd:
+    <<: *backend
+    profiles: [amd-cpu]
+    image: ${VIVIBOT_AMD_IMAGE}
+  backend-arm:
+    <<: *backend
+    profiles: [arm-cpu]
+    image: ${VIVIBOT_ARM_IMAGE}
+networks:
+  vos_default: {external: true}
+volumes:
+  storage-check: {}

@@ -1,0 +1,176 @@
+import Foundation
+import Security
+
+enum Endpoint: String, Codable {
+    case vos = "ViviBot · VOS", openBot = "OpenBot", zen = "OpenCode", mesh = "Token Mesh"
+    var initial: String {
+        switch self {
+        case .openBot: "https://api.open.bot"
+        case .mesh: "https://token.ictrek.com"
+        case .zen: "https://opencode.ai"
+        default: ""
+        }
+    }
+    var targetLabel: String {
+        switch self {
+        case .openBot: "Conversation ID"
+        case .mesh, .zen: "Model ID"
+        case .vos: "Bot"
+        }
+    }
+}
+
+struct Connection: Codable {
+    var origin: String
+    var target = ""
+    var org = ""
+    var botId = ""
+    var token = ""
+    init(_ engine: Endpoint) {
+        origin = engine.initial
+
+        if engine == .zen { target = "big-pickle" }
+    }
+    static func key(_ engine: Endpoint) -> [String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"com.vivibit.vivibot",
+         kSecAttrAccount as String:engine.rawValue]
+    }
+    static func load(_ engine: Endpoint) -> Connection? {
+        var query = key(engine)
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(Connection.self,from:data)
+    }
+    func check(_ engine: Endpoint) throws {
+        guard let url = URLComponents(string:origin), url.scheme=="https", url.host?.isEmpty==false,
+              url.user==nil, url.password==nil, url.query==nil, url.fragment==nil,
+              url.path.isEmpty, !token.isEmpty, !token.contains(where:{$0.isWhitespace}),
+              ![.zen,.mesh].contains(engine) || origin==engine.initial,
+              engine == .vos || ([.zen,.mesh].contains(engine) ? !target.isEmpty && target.count <= 500 : Self.valid(target)),
+              engine != .openBot || (Self.valid(org) && (botId.isEmpty || (Self.valid(botId) && botId.count <= 200))) else { throw Failure.invalid }
+    }
+    static func valid(_ id: String) -> Bool {
+        !id.isEmpty && id != "." && id != ".." && id.count <= 500 && id.allSatisfy { $0.isLetter || $0.isNumber || "-_:.@".contains($0) }
+    }
+    func store(_ engine: Endpoint) throws {
+        try check(engine)
+        var query = Self.key(engine)
+        let changes = [kSecValueData as String:try JSONEncoder().encode(self)]
+        let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        if status == errSecItemNotFound {
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            query[kSecValueData as String] = changes[kSecValueData as String]
+            guard SecItemAdd(query as CFDictionary,nil)==errSecSuccess else {throw Failure.storage}
+        } else if status != errSecSuccess { throw Failure.storage }
+    }
+}
+
+enum Failure: Error { case invalid, storage, http(Int), unavailable, expired, unknown }
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+struct Line: Identifiable {
+    let id = UUID()
+    let mine: Bool
+    let text: String
+}
+struct Client {
+    typealias Object = [String:Any]
+    let engine: Endpoint
+    let config: Connection
+    static let session = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
+    func call(_ path:String,_ body:Object? = nil, publicRequest:Bool = false) async throws -> Object {
+        try config.check(engine)
+        guard let url = URL(string:config.origin+path) else {throw Failure.invalid}
+        var request = URLRequest(url:url,timeoutInterval:60)
+        if !publicRequest {request.setValue("Bearer "+config.token,forHTTPHeaderField:"Authorization")}
+        if let body {
+            request.httpMethod="POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.httpBody=try JSONSerialization.data(withJSONObject:body)
+        }
+        let (bytes,response)=try await Self.session.bytes(for:request)
+        guard let http=response as? HTTPURLResponse else {throw Failure.unknown}
+        guard (200..<300).contains(http.statusCode) else {throw Failure.http(http.statusCode)}
+        var data=Data()
+        for try await byte in bytes {
+            guard data.count < 4_000_000 else {throw Failure.invalid}
+            data.append(byte)
+        }
+        guard let value=try JSONSerialization.jsonObject(with:data) as? Object else {throw Failure.unknown}
+        return value
+    }
+    var modelBase:String { engine == .mesh ? "/v1" : "/inference/openai/v1" }
+    func availableModels() async throws -> [String] {
+        guard engine == .mesh || engine == .zen else {throw Failure.invalid}
+        var query = config
+        query.target = "catalogue"
+        let catalog = try await Client(engine:engine,config:query).call(modelBase+"/models",publicRequest:engine == .zen)
+        guard let rows = catalog["data"] as? [Object] else {throw Failure.unknown}
+        return rows.compactMap { row in
+            guard let id=row["id"] as? String, !id.isEmpty, id.count <= 500 else {return nil}
+            if engine == .mesh {
+                return row["status"] as? String == "active" && (row["protocols"] as? [String])?.contains("openai.chat") == true ? id : nil
+            }
+            guard let api=(row["api"] as? Object)?["chat-completions"], !(api is NSNull),
+                  let cost=(row["cost"] as? Object)?["text"] as? Object,
+                  (cost["input"] as? Object)?["price"] as? Double==0,
+                  (cost["output"] as? Object)?["price"] as? Double==0 else {return nil}
+            return id
+        }
+    }
+    func send(_ text:String, lines:[Line], previous:String?) async throws -> (String,String?) {
+        let target=config.target
+        let start:Object
+        let base:String
+        switch engine {
+        case .mesh, .zen:
+            base=modelBase
+            guard try await availableModels().contains(target) else {throw Failure.unavailable}
+            let messages=lines.suffix(11).map{["role":$0.mine ? "user":"assistant","content":$0.text]}
+            let data=try await call(base+"/chat/completions",["model":target,"messages":messages])
+            guard let msg=(data["choices"] as? [Object])?.first?["message"] as? Object,let reply=msg["content"] as? String else {throw Failure.unknown}
+            return (reply,nil)
+        case .openBot:
+            base="/api/v2/organizations/"+config.org+"/conversations/"+target+"/messages"
+            let messageId = UUID().uuidString
+            var body = ["id":messageId,"text":text]
+            if !config.botId.isEmpty { body["botId"] = config.botId }
+            let receipt = try await call(base,body)
+            guard (receipt["id"] as? String == messageId) || (receipt["id"] == nil && receipt["queued"] is Bool) else { throw Failure.unknown }
+            start = ["id":messageId]
+        case .vos:
+            base="/app/com.ictrek.vivibot/api/tasks"
+            start=try await call(base,["text":text,"device":target,"requestId":UUID().uuidString])
+        }
+        guard let id=start["id"] as? String,Connection.valid(id) else {throw Failure.unknown}
+        for _ in 0..<150 {
+            try await Task.sleep(for:.seconds(2))
+            switch engine {
+            case .openBot:
+                let data=try await call(base+"?after="+id+(config.botId.isEmpty ? "" : "&botId="+config.botId))
+                guard let rows=data["messages"] as? [Object], data["nextCursor"] as? String == nil else { throw Failure.unknown }
+                let replies=rows.reversed().prefix { $0["role"] as? String == "bot" }
+                if !rows.isEmpty && replies.isEmpty { throw Failure.unknown }
+                if replies.contains(where:{$0["status"] as? String=="failed"}) {throw Failure.unknown}
+                if !replies.isEmpty && replies.allSatisfy({$0["status"] as? String=="completed"}) {
+                    return (replies.compactMap{$0["text"] as? String}.joined(separator:"\n"),nil)
+                }
+            default:
+                let row=try await call(base+"/"+id)
+                switch row["status"] as? String {
+                case "completed","needs_input":
+                    let result=[row["output"],row["question"]].compactMap{$0 as? String}.joined(separator:"\n")
+                    if !result.isEmpty {return (result,id)}
+                    throw Failure.unknown
+                case "failed","cancelled","unknown":throw Failure.unknown
+                default:continue
+                }
+            }
+        }
+        throw Failure.expired
+    }
+}

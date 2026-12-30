@@ -1,0 +1,11 @@
+router-type: flatten
+routers:
+  - id: vivibot
+    kind: page
+    title: {zh-CN: ViviBot, en: ViviBot}
+    icon: lucide:messages-square
+    order: 213
+    iframe-src: /app/com.ictrek.vivibot/
+    embed: true
+    keep-alive: true
+    entry-point: true

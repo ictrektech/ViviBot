@@ -1,0 +1,5 @@
+FROM node:24.22.3-bookworm-slim
+WORKDIR /app
+COPY desktop/controller.mjs desktop/models.mjs desktop/providers.mjs desktop/chat.css desktop/mascot.png ./desktop/
+COPY server ./server/
+CMD ["node","server/main.ts"]

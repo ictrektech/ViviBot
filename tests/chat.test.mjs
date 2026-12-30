@@ -1,0 +1,69 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {controller} from '../desktop/controller.mjs'
+import {exchange,validate} from '../desktop/providers.mjs'
+const base={origin:'https://example.org',target:'thread',org:'org',token:'dummy'}
+{
+ const engine='OpenBot'
+ const fixtures=[{queued:true},{messages:[{role:'bot',text:'result',status:'completed'}]}]
+ test(engine,async()=>{
+  const config={...base,engine}
+  const calls=[]
+  const transport=async(url,options)=>{
+    assert.equal(options.redirect,'error')
+    assert.equal(options.headers.Authorization,'Bearer dummy')
+    calls.push([url,options.method])
+    return Response.json(fixtures.shift())
+  }
+  const ask=(state,text)=>exchange(config,state,text,()=>true,new AbortController().signal,transport)
+  const first=await ask({},'hello')
+  assert.ok(first.pending)
+  const answer=await ask(first)
+  assert.equal(answer.reply,'result')
+  assert.ok(!answer.pending)
+  assert.deepEqual(calls.map(x=>x[1]),['POST','GET'])
+  assert.ok(calls[1][0].endsWith('/messages?after='+first.id))
+ })
+}
+test('origin and network policy',async()=>{
+ const config={...base,engine:'OpenBot'}
+ for(const origin of ['http://example.org','https://user@example.org','https://example.org/x','file:///'])assert.throws(()=>validate({...config,origin}))
+ await assert.rejects(exchange(config,{},'hi',()=>false,new AbortController().signal),/blocked/)
+})
+test('host, duplicate submit, secret boundary and isolation',async()=>{
+ const records=new Map()
+ const {request}=controller({load:k=>structuredClone(records.get(k)),save:(k,v)=>records.set(k,v),notify(){},allowed:()=>true,host:async()=>({id:'a',reply:'hello'})})
+ const local={engine:'Local',text:'hi'}
+ request('send',local)
+ assert.throws(()=>request('send',local),/busy/)
+ await new Promise(r=>setImmediate(r))
+ const config={...base,engine:'OpenBot'}
+ assert.equal(request('configure',config).token,undefined)
+ assert.deepEqual(request('view',config).history,[])
+ assert.equal(request('view',local).history[1].text,'hello')
+ request('forget',local)
+ assert.equal(request('view',local).history.length,0)
+})
+test('pause only after a receipt, resume without resending',async()=>{
+ let state
+ const gate=Promise.withResolvers()
+ const record=[]
+ const c=controller({load:()=>structuredClone(state),save:(_,v)=>state=structuredClone(v),allowed:()=>true,notify(){},host:async(s,text)=>{
+  record.push(text)
+  if(text)return gate.promise
+  assert.equal(s.id,'receipt')
+  return {id:s.id,reply:'finished'}
+ }})
+ const d={engine:'Local',text:'test'}
+ c.request('send',d)
+ assert.throws(()=>c.request('pause',d),/submitting/)
+ gate.resolve({id:'receipt',pending:true})
+ await new Promise(r=>setImmediate(r))
+ c.request('pause',d)
+ await new Promise(r=>setImmediate(r))
+ assert.ok(c.request('view',d).paused)
+ c.request('resume',d)
+ await new Promise(r=>setImmediate(r))
+ assert.deepEqual(record,['test',undefined])
+ assert.equal(c.request('view',d).history.at(-1).text,'finished')
+})

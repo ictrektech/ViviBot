@@ -1,0 +1,196 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const t=(en,zh)=>(document.documentElement.lang||'en').startsWith('zh')?zh:en
+document.documentElement.lang=navigator.language
+let token='',current,seq=0
+const drafts=new Map()
+async function api(path,method='GET',body){
+  if(!token)throw Error('401')
+  const response=await fetch('api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    redirect:'error',credentials:'omit',cache:'no-store',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)})
+  if(!response.ok)throw Error(String(response.status))
+  return response.json()
+}
+function report(e){
+  $('status').textContent=e.message==='401'?t('Reopen from VOS to sign in','请从 VOS 重新打开并授权'):t('Check the service or connection settings','请检查服务和连接设置')
+}
+function action(id,fn){$(id).onclick=()=>Promise.resolve().then(fn).catch(report)}
+async function refresh(){
+  const n=++seq, engine=$('engine').value
+  const [status,{tasks}]=await Promise.all([api('status'),api('tasks')])
+  if(n!==seq)return
+  current=status
+  const own=tasks.filter(r=>r.engine===engine).reverse()
+  const connected=status.links.some(r=>r.engine===engine)
+  const waiting=own.some(r=>r.status==='working')
+  $('status').textContent=!connected?t('Use settings to connect this bot','请在右上角设置连接'):waiting?t('Working…','处理中…'):''
+  $('send').disabled=!connected||waiting
+  $('settings').disabled=waiting
+  const thread=$('thread')
+  const bottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<60
+  thread.replaceChildren()
+  for(const row of own){
+    for(const [mine,text] of [[true,row.text],[false,row.output||({working:'…',failed:t('Failed','任务失败'),unknown:t('Check the original service before retrying','结果未确认，请先到原服务查看')})[row.status]]]){
+      if(!text)continue
+      const bubble=document.createElement('article')
+      if(mine)bubble.className='user'
+      bubble.textContent=text
+      thread.append(bubble)
+    }
+  }
+  if(bottom)thread.scrollTop=thread.scrollHeight
+  if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},2500)
+}
+let selected=$('engine').value
+$('engine').onchange=()=>{
+  drafts.set(selected,$('message').value)
+  selected=$('engine').value
+  $('message').value=drafts.get(selected)||''
+  $('thread').replaceChildren()
+  $('send').disabled=true
+  refresh().catch(report)
+}
+$('composer').onsubmit=async e=>{
+  e.preventDefault()
+  const text=$('message').value.trim(),device=selected
+  if(!text||$('send').disabled)return
+  $('send').disabled=true
+  try{
+    await api('tasks','POST',{text,device,requestId:crypto.getRandomValues(new Uint32Array(5)).join('-')})
+    if(device===selected&&$('message').value.trim()===text)$('message').value=''
+    else if(drafts.get(device)?.trim()===text)drafts.delete(device)
+    await refresh()
+  }catch(err){report(err)}
+}
+$('message').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('composer').requestSubmit()}
+}
+action('settings',()=>{
+  if(!current)return
+  const config=current.links.find(row=>row.engine===selected)
+  const model=selected!=='OpenBot'
+  $('hint').textContent=t('Changing the connection deletes its history. Model calls may incur charges.','更换连接会清空对应历史记录，模型调用可能产生费用。')
+  $('name').textContent=$('engine').selectedOptions[0].text
+  $('origin').parentElement.hidden=model
+  $('botField').hidden=model
+  $('org').required=!model
+  $('token').required=!model || !config
+  $('token').placeholder=model && config ? t('Leave blank to reuse saved key','留空使用已保存的 Key') : t('Import API key','导入 API Key')
+  $('models').hidden=!model
+  $('createKey').hidden=selected!=='Mesh'
+  $('catalogue').replaceChildren()
+  $('origin').replaceChildren(...current.origins.map(value=>new Option(value,value)))
+  if(config)$('origin').value=config.origin
+  $('organization').hidden=selected!=='OpenBot'
+  $('org').value=config?.org||''
+  $('destination').textContent=model?t('Chat model ID','对话模型 ID'):'Conversation ID'
+  $('botId').value=config?.botId||''
+  $('botId').placeholder=t('Optional for groups','群组对话可留空')
+  $('target').value=config?.target||''
+  $('token').value=$('warning').textContent=''
+  $('forget').hidden=!config
+  $('panel').showModal()
+})
+$('panel').onclose=()=>{$('token').value=''}
+action('cancel',()=>$('panel').close())
+action('forget',async()=>{
+  if(!confirm(t('Remove connection and its task history?','移除连接并删除任务记录？')))return
+  await api('links/'+selected,'DELETE')
+  $('panel').close()
+  await refresh()
+})
+$('config').onsubmit=async e=>{
+  e.preventDefault()
+  try{
+    await api('links','POST',{engine:selected,...Object.fromEntries(['origin','org','botId','target','token'].map(k=>[k,$(k).value.trim()]))})
+    $('panel').close()
+    await refresh()
+  }catch{$('warning').textContent=t('Check the connection details','请核对连接信息')}
+}
+async function devices(){
+  const status=await api('status')
+  $('paired').replaceChildren()
+  for(const device of status.devices){
+    const row=document.createElement('p')
+    const remove=document.createElement('button')
+    remove.textContent=t('Revoke','撤销')
+    remove.onclick=async()=>{try{await api('devices/'+device.id,'DELETE');await devices()}catch(e){report(e)}}
+    row.append(device.name+' · '+device.id.slice(0,8),remove)
+    $('paired').append(row)
+  }
+  if(!$('devices').open)$('devices').showModal()
+}
+action('manage',devices)
+action('pair',async()=>{
+  const name=prompt(t('Device name','设备名称'),'iPhone')
+  if(!name)return
+  const data=await api('devices','POST',{name})
+  $('issued').hidden=false
+  $('issued').value=data.token
+  await devices()
+})
+action('done',()=>$('devices').close())
+$('devices').onclose=()=>{$('issued').value='';$('issued').hidden=true}
+$('manage').ariaLabel=t('Devices','设备')
+$('settings').ariaLabel=t('Settings','设置')
+$('pair').textContent=t('Authorize device for 90 days','授权设备 90 天')
+$('instructions').textContent=t('The device can read tasks and send messages to all connected bots. Copy its token now and keep it private.','设备可读取任务并向所有已连接的 Bot 发送消息。令牌仅显示一次，请妥善保管。')
+$('hint').textContent=t('Use only services approved by your administrator. Messages are sent to the selected service.','仅可使用管理员允许的服务。消息将发送给所选服务。')
+$('done').textContent=t('Done','完成')
+$('forget').textContent=t('Disconnect','断开连接')
+$('address').textContent=t('Service','服务地址')
+$('save').textContent=t('Save','保存')
+$('cancel').textContent=t('Cancel','取消')
+$('message').placeholder=t('Message','发送消息')
+$('send').ariaLabel=t('Send','发送')
+$('send').disabled=true
+authorizeViviBot().then(value=>{token=value;return refresh()}).catch(report)
+
+$('models').textContent=t('Load models','加载模型')
+$('createKey').textContent=t('Sign in with Console and create a Token Mesh key','使用 Console 登录并创建 Token Mesh 密钥')
+$('createKey').onclick=()=>window.open('https://token.ictrek.com/#/console/keys','_blank','noopener,noreferrer')
+$('models').onclick=async()=>{
+  const engine=selected,token=$('token').value.trim()
+  $('models').disabled=true
+  try {
+    const ids=(await api('models','POST',{engine,token})).models
+    if(engine!==selected||token!==$('token').value.trim())return
+    $('catalogue').replaceChildren(...ids.map(id=>new Option(id,id)))
+    if(ids.length&&!ids.includes($('target').value))$('target').value=ids[0]
+    $('warning').textContent=ids.length?t('Chat models: ','可用对话模型数：')+ids.length:t('No chat models available','没有可用对话模型')
+  }catch{$('warning').textContent=t('Check your API key and connection','请检查 API Key 和网络连接')}
+  finally{$('models').disabled=false}
+}
+
+$('token').oninput=()=>{
+  if(!$('models').hidden){
+    $('catalogue').replaceChildren()
+    $('target').value=$('warning').textContent=''
+  }
+}
+
+const quote=$('context')
+quote.hidden=window.parent===window || !window.frameElement?.matches('iframe[title="ViviBot"]')
+quote.textContent=t('Quote current conversation','引用当前对话')
+quote.onclick=async()=>{
+  const dest=selected
+  const input=$('message')
+  try{
+    const text=window.parent.viviBotDock?.context() || window.frameElement?.closest('[data-vivibot-seat]')?.readViviConversation?.()
+    if(dest!==selected)return
+    if(!text)throw Error()
+    const prefix=t('Conversation excerpt (reference only)','对话摘录（仅供参考）')
+    const excerpt=prefix+'\n'+text+'\n\n'
+    if(excerpt.length+input.value.length>input.maxLength){
+      $('status').textContent=t('Shorten the draft first.','请先缩短草稿。')
+      return
+    }
+    input.value=excerpt+input.value
+    input.dispatchEvent(new Event('input'))
+    input.focus()
+    input.setSelectionRange(input.value.length,input.value.length)
+    $('status').textContent=t('Review and edit before sending to ','请核对摘录，发送目标为 ')+dest
+  }catch{$('status').textContent=t('No single visible conversation found.','未找到唯一可见的对话。')}
+}
+
+$('guide').textContent=t('Guide and API','使用说明与 API')

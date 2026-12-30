@@ -1,0 +1,28 @@
+id: com.ictrek.vivibot
+name: {zh-CN: ViviBot, en: ViviBot}
+description: {zh-CN: 连接个人助理，管理设备授权和对话任务。, en: Connect personal bots and manage devices and chat tasks.}
+author: ictrek
+category: [ai, system]
+version: __APP_VERSION__
+icon: icon.png
+arch: [amd64, arm64]
+profiles:
+  - name: amd-cpu
+    title: {zh-CN: AMD64, en: AMD64}
+    description: {zh-CN: x86_64 通用处理器, en: x86_64 CPU}
+    caps: {arch: amd64}
+    conflicts: [arm-cpu]
+  - name: arm-cpu
+    title: {zh-CN: ARM64, en: ARM64}
+    description: {zh-CN: ARM64 通用处理器, en: ARM64 CPU}
+    caps: {arch: arm64}
+    conflicts: [amd-cpu]
+require-profiles: true
+oauth2:
+  client: {}
+storage:
+  directories:
+    - path: data
+      uid: 0
+      gid: 0
+      mode: '0700'

@@ -1,0 +1,115 @@
+import {models,complete,endpoints} from '../desktop/models.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { createHash, randomBytes,randomUUID } from 'node:crypto'
+import { exchange, validate, engines } from '../desktop/providers.mjs'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const digest = s=>createHash('sha256').update(s).digest('hex')
+export function hub(file,origins,fetcher=fetch) {
+  const db=new DatabaseSync(file)
+  db.exec(`CREATE TABLE IF NOT EXISTS devices (owner TEXT,id TEXT PRIMARY KEY,hash TEXT UNIQUE,name TEXT,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS links (owner TEXT,engine TEXT,config TEXT,PRIMARY KEY(owner,engine));
+    CREATE TABLE IF NOT EXISTS jobs (owner TEXT,id TEXT PRIMARY KEY,request TEXT,engine TEXT,text TEXT,status TEXT,output TEXT,created INTEGER,UNIQUE(owner,request));
+    UPDATE jobs SET status='unknown' WHERE status='working'`)
+  const run=(sql,...params)=>db.prepare(sql).run(...params)
+  const get=(sql,...params)=>db.prepare(sql).get(...params)
+  const all=(sql,...params)=>db.prepare(sql).all(...params)
+  const fail=status=>{throw Object.assign(Error('rejected'),{status})}
+  function session(token){
+    const device=get('SELECT owner,id FROM devices WHERE hash=? AND expires>?',digest(token),Date.now())
+    return device || fail(401)
+  }
+  async function execute(owner,id,config,text){
+    let state={}
+    const signal=AbortSignal.timeout(600000)
+    const allowed=()=>(Object.hasOwn(endpoints,config.engine)||origins.includes(config.origin))&&!!get('SELECT 1 FROM links WHERE owner=? AND engine=? AND config=?',owner,config.engine,JSON.stringify(config))
+    try {
+      const history=Object.hasOwn(endpoints,config.engine)
+        ? all("SELECT text,output FROM jobs WHERE owner=? AND engine=? AND status='completed' ORDER BY rowid DESC LIMIT 5",owner,config.engine)
+            .reverse().flatMap(row=>[{user:true,text:row.text},{text:row.output}])
+        : []
+      do {
+        state=Object.hasOwn(endpoints,config.engine)
+          ? await complete(config,[...history,{user:true,text}],allowed,signal,fetcher)
+          : await exchange(config,state,text,allowed,signal,fetcher)
+        text=undefined
+        if(!allowed())return
+        run('UPDATE jobs SET status=?,output=? WHERE owner=? AND id=?',
+          state.failed?'failed':state.pending?'working':'completed',String(state.reply||'').slice(0,64000),owner,id)
+        if(state.pending)await sleep(2500,undefined,{signal})
+      }while(state.pending)
+    } catch {run("UPDATE jobs SET status='unknown' WHERE owner=? AND id=?",owner,id)}
+  }
+  function route(user,method,path,body={}) {
+    const {owner,id:device}=user
+    if(!owner)fail(401)
+    const admin=()=>{if(device)fail(403)}
+    if(method==='GET'&&path==='status'){
+      const links=all('SELECT engine,config FROM links WHERE owner=?',owner).map(r=>{
+        const {engine,origin,target,org,botId}=JSON.parse(r.config)
+        return {engine,origin,target,org,botId}
+      })
+      return {links,origins,devices:device?[]:all('SELECT id,name,expires FROM devices WHERE owner=? AND expires>?',owner,Date.now())}
+    }
+    if(method==='POST'&&path==='devices'){
+      admin()
+      run('DELETE FROM devices WHERE expires<=?',Date.now())
+      if(get('SELECT COUNT(*) AS n FROM devices WHERE owner=?',owner).n>=20)fail(409)
+      const token='vb_'+randomBytes(32).toString('base64url')
+      const id=randomUUID()
+      run('INSERT INTO devices VALUES(?,?,?,?,?)',owner,id,digest(token),String(body.name||'iOS').slice(0,64),Date.now()+90*86400000)
+      return {id,token}
+    }
+    if(method==='DELETE'&&path.startsWith('devices/')){
+      admin()
+      if(!run('DELETE FROM devices WHERE owner=? AND id=?',owner,path.slice(8)).changes)fail(404)
+      return {ok:true}
+    }
+    if(method==='POST' && ['models','links'].includes(path) && Object.hasOwn(endpoints,body.engine) && !body.token){
+      admin()
+      const saved=get('SELECT config FROM links WHERE owner=? AND engine=?',owner,body.engine)
+      if(!saved)fail(400)
+      body={...body,token:JSON.parse(saved.config).token}
+    }
+    if(method==='POST'&&path==='models'){
+      admin()
+      if(!Object.hasOwn(endpoints,body.engine))fail(400)
+      return models(body.engine,body.token,new AbortController().signal,fetcher).then(models=>({models}))
+    }
+    if(method==='POST'&&path==='links'){
+      admin()
+      let config
+      try{config=validate(body)}catch{fail(400)}
+      if(!engines.includes(config.engine)||(!Object.hasOwn(endpoints,config.engine)&&!origins.includes(config.origin)))fail(403)
+      if(get("SELECT 1 FROM jobs WHERE owner=? AND engine=? AND status='working'",owner,config.engine))fail(409)
+      const prior=get('SELECT config FROM links WHERE owner=? AND engine=?',owner,config.engine)
+      if(prior && prior.config!==JSON.stringify(config))run('DELETE FROM jobs WHERE owner=? AND engine=?',owner,config.engine)
+      run('INSERT OR REPLACE INTO links VALUES(?,?,?)',owner,config.engine,JSON.stringify(config))
+      return {ok:true}
+    }
+    if(method==='DELETE'&&path.startsWith('links/')){
+      admin()
+      run('DELETE FROM links WHERE owner=? AND engine=?',owner,path.slice(6))
+      run('DELETE FROM jobs WHERE owner=? AND engine=?',owner,path.slice(6))
+      return {ok:true}
+    }
+    if(method==='POST'&&path==='tasks'){
+      const {text,requestId,device:engine}=body
+      if(typeof text!=='string'||!text.trim()||text.length>16000||!engines.includes(engine)||typeof requestId!=='string'||!/^[a-z0-9-]{16,64}$/i.test(requestId))fail(400)
+      const prior=get('SELECT id,engine,text FROM jobs WHERE owner=? AND request=?',owner,requestId)
+      if(prior)return prior.engine===engine&&prior.text===text?{id:prior.id}:fail(409)
+      const link=get('SELECT config FROM links WHERE owner=? AND engine=?',owner,engine)
+      if(!link)fail(404)
+      if(get("SELECT 1 FROM jobs WHERE owner=? AND engine=? AND status='working'",owner,engine))fail(409)
+      const id=randomUUID()
+      run("INSERT INTO jobs VALUES(?,?,?,?,?,'working','',?)",owner,id,requestId,engine,text,Date.now())
+      run("DELETE FROM jobs WHERE owner=? AND status!='working' AND created<?",owner,Date.now()-30*86400000)
+      void execute(owner,id,JSON.parse(link.config),text)
+      return {id}
+    }
+    if(method==='GET'&&path==='tasks')return {tasks:all('SELECT id,engine,text,status,output,created FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 50',owner)}
+    if(method==='GET'&&path.startsWith('tasks/'))return get('SELECT id,engine,text,status,output,created FROM jobs WHERE owner=? AND id=?',owner,path.slice(6))||fail(404)
+    fail(404)
+  }
+  return {route,session,close:()=>db.close()}
+}
