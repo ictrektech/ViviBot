@@ -139,3 +139,7 @@ On desktop, use + Gmail or + Outlook to sign in. Successful sign-in adds the mai
 桌面端点 + Gmail 或 + Outlook 登录，成功后邮箱自动出现在侧栏 Mail。Gmail 需配置 Google 桌面 OAuth 客户端或在 Mail 使用应用专用密码。VOS 不添加 Mail 侧栏。
 
 VOS · Services shows the active local model and external connection settings. Apps → Connectors → Public tools offers Microsoft Learn, DeepWiki, Context7, Cloudflare Docs and grep.app without OpenBot. Verify the HTTPS destination, preview a tool, fill required text fields or edit JSON, then confirm the data sent. Service tokens and Console sharing are separate. Public API unchanged.
+
+In desktop ViviBot → Apps → Connectors → Public tools, choose Microsoft Learn, DeepWiki, Context7, Cloudflare Docs or grep.app. Check the HTTPS address, verify, then preview tools and confirm your query. No OpenBot account or token is required. Only these exact public URLs can use synthetic proxy DNS without a token. Custom servers still require a public address. Removing a local connection stops further calls through it. The public API is unchanged.
+
+在桌面版 ViviBot → 应用 → 连接器 → 免登录工具，选择 Microsoft Learn、DeepWiki、Context7、Cloudflare Docs 或 grep.app。核对 HTTPS 地址并验证，预览工具后确认要发送的查询。无需 OpenBot 账户或令牌。仅这五个固定地址在不带令牌时允许使用代理合成的地址。自定义服务器仍需公网地址。断开本机连接后无法再通过该连接调用。公共 API 不变。

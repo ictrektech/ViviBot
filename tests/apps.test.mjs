@@ -128,3 +128,15 @@ test('policy blocks grant forwarding and interrupts MCP before invocation',async
  }))
  assert.deepEqual(seen,['initialize','notifications/initialized'])
 })
+
+import {desktopProxy,builtins} from '../desktop/mcp.mjs'
+test('desktop synthetic DNS is limited to exact anonymous public tools',()=>{
+ for(const url of Object.values(builtins)){
+   assert.equal(publicAddress('198.18.0.1'),false)
+   assert.equal(desktopProxy('198.18.0.1',url,{}),true)
+   assert.equal(desktopProxy('198.19.255.254',url,{}),true)
+   for(const ip of ['127.0.0.1','192.168.1.1','169.254.169.254','198.18.999.1','::1'])assert.equal(desktopProxy(ip,url,{}),false)
+   for(const key of ['Authorization','authorization','Cookie','proxy-authorization'])assert.equal(desktopProxy('198.18.0.1',url,{[key]:'private'}),false)
+   for(const wrong of [url+'extra',url+'?q=1',url.replace('https://','https://evil.')])assert.equal(desktopProxy('198.18.0.1',wrong,{}),false)
+ }
+})

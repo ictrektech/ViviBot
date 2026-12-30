@@ -199,7 +199,7 @@ const ui=(()=>{
         if(suggestion?.public){
           address.readOnly=true
           key.hidden=true
-          box.append(make('small',starter.tr(starter.open)),address)
+          box.append(make('small',desktop?suggestion.title:starter.tr(starter.open)),address)
         }else if(provider==='mcp'){
           box.append(make('small',t('Only use a server you trust. A bearer token is optional.','仅连接信任的服务器。可选填 Bearer 令牌。')),address)
         }
@@ -254,6 +254,15 @@ const ui=(()=>{
       discovery.append(make('summary','MCP Registry'),term,go,found)
       controls.append(discovery)
       if(desktop){
+        const quick=make('div')
+        quick.className='public-tools'
+        const caption=['Public tools · No account','免登录工具','免登入工具','ログイン不要','로그인 없이 사용','Без входа','Sans connexion'][index()]
+        quick.append(make('strong',caption))
+        call('directApps',{action:'publicTools'}).then(tools=>{
+          if(!enabled())return
+          for(const [title,url] of Object.entries(tools))quick.append(button(title,()=>add('mcp',{title,url,public:true})))
+          controls.prepend(quick)
+        }).catch(()=>{})
         const mail=make('section'),accounts=make('small')
         mail.append(make('strong','Mail'),accounts)
         const authButtons=[]
