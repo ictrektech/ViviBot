@@ -79,6 +79,7 @@ ipcMain.handle('vivi:bot',async (event,command,data)=>{
 })
 app.once('before-quit',event=>{
   chat?.stop()
+  linkedRequest?.stop()
   if(!resumed)return
   event.preventDefault()
   Promise.race([directory('offline'),new Promise(resolve=>setTimeout(resolve,1200))]).catch(()=>{}).finally(()=>app.quit())
@@ -140,6 +141,7 @@ export async function openBot(hostWindow,locale,allowed,host,accounts) {
 }
 export function lock() {
   chat?.stop()
+  linkedRequest?.stop()
   detach()
   current?.webContents.close()
 }

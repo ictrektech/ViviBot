@@ -65,7 +65,7 @@ export function linked({accounts,local,allowed,load,save,notify}) {
       return {label,name}
     })
   }
-  return function request(command,data){
+  function request(command,data){
     if(!allowed())throw Error('blocked')
     if(command==='boundDevices')return deviceDirectory(path=>call(data.id,path.replace('/api/v1/vivi/','/v1000/vivi/'),new AbortController().signal)).then(result=>({...result,connected:true}))
     if(command==='hosts')return hosts()
@@ -75,4 +75,9 @@ export function linked({accounts,local,allowed,load,save,notify}) {
     const view=route.request(command,{...data,engine:'Local'})
     return view&&{...view,engine:data.engine}
   }
+  request.stop=()=>{
+    for(const route of routes.values())route.stop()
+    routes.clear()
+  }
+  return request
 }
