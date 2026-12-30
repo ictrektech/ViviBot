@@ -8,12 +8,13 @@ private func encoded(_ data:Data)->String {
 
 @MainActor final class ConsoleLogin:NSObject,ASWebAuthenticationPresentationContextProviding,ObservableObject {
     private var browser:ASWebAuthenticationSession?
-    private var access=""
+    @Published private var access=""
     private let issuer="https://console.ictrek.com"
     private let client="com.vivibit.vivibot"
     @Published var rows=[String]()
     @Published var working=false
     @Published var notice=""
+    var directoryAPI:AccountAPI {AccountAPI(access:access)}
     var connected:Bool { !access.isEmpty }
     func presentationAnchor(for session:ASWebAuthenticationSession)->ASPresentationAnchor {
         UIApplication.shared.connectedScenes.compactMap{($0 as? UIWindowScene)?.keyWindow}.first!
@@ -25,7 +26,7 @@ private func encoded(_ data:Data)->String {
         let callback=client+"://oauth/callback"
         var auth=URLComponents(string:issuer+"/oauth/authorize")!
         auth.queryItems=["response_type":"code","redirect_uri":callback,"client_id":client,"state":state,
-                         "scope":"directory.read","nonce":UUID().uuidString,"code_challenge_method":"S256",
+                         "scope":"directory.read connections.read connections.write connections.use","nonce":UUID().uuidString,"code_challenge_method":"S256",
                          "code_challenge":encoded(Data(SHA256.hash(data:Data(verifier.utf8))))].map{URLQueryItem(name:$0.key,value:$0.value)}
         guard let url=auth.url else {throw Failure.invalid}
         let result:URL = try await withCheckedThrowingContinuation{ continuation in
@@ -105,7 +106,7 @@ extension Client {
 }
 
 struct DirectorySection:View {
-    @StateObject private var account=ConsoleLogin()
+    @EnvironmentObject var account:ConsoleLogin
     var body:some View {
         Section("Console"){
             Button(account.connected ? t("Refresh devices","刷新设备"):t("Sign in to see devices","登录查看设备")){Task{await account.refresh()}}
@@ -184,6 +185,7 @@ struct ServiceList:View {
                 }
             }
             }
+            NavigationLink(t("All connectors","全部连接器")){OrganizationDirectory(client:client,changed:{perform("list")})}
             Button(t("Refresh connectors","刷新连接器")){perform("list")}.onAppear{if appsOnly && apps.isEmpty{perform("list")}}
             ForEach(apps.indices,id:\.self){ i in
                 let app=apps[i]
@@ -318,6 +320,93 @@ struct OpenBotWorkspace:View {
             NavigationStack {ScrollView{Text(verbatim:preview).textSelection(.enabled).padding()}.toolbar{
                 Button(t("Done","完成")){showPreview=false}
             }}
+        }
+    }
+}
+
+struct OrganizationDirectory:View {
+    let client:Client
+    let changed:()->Void
+    @State private var query=""
+    @State private var source="directory"
+    @State private var entries=[Client.Object]()
+    @State private var cursor=""
+    @State private var total:Int?
+    @State private var loading=false
+    @State private var message=""
+    @State private var addition:Client.Object?
+    @State private var keyMode=false
+    @State private var version=UUID()
+    @Environment(\.dismiss) var dismiss
+    func load(next:Bool=false){
+        let current=UUID()
+        version=current
+        if !next{entries=[];cursor="";total=nil}
+        loading=true;message=""
+        var params=URLComponents()
+        params.queryItems=[URLQueryItem(name:"source",value:source),URLQueryItem(name:"limit",value:"50"),URLQueryItem(name:"unavailable",value:"true")]
+        if !query.isEmpty{params.queryItems?.append(URLQueryItem(name:"search",value:String(query.prefix(200))))}
+        if !cursor.isEmpty{params.queryItems?.append(URLQueryItem(name:"cursor",value:cursor))}
+        let path="/api/v2/organizations/"+client.config.org+"/app-directory?"+(params.percentEncodedQuery ?? "").replacingOccurrences(of:"+",with:"%2B")
+        Task {
+            defer{if current==version{loading=false}}
+            do{
+                let response=try await client.call(path)
+                guard current==version,let page=response["entries"] as? [Client.Object] else{return}
+                entries.append(contentsOf:page)
+                cursor=response["nextCursor"] as? String ?? ""
+                total=response["total"] as? Int
+            }catch{if current==version{message=t("Directory unavailable. Try the built-in catalogue.","目录不可用，请尝试内置目录。")}}
+        }
+    }
+    func install(_ entry:Client.Object){
+        guard let id=entry["id"] as? String else{return}
+        var body:Client.Object=["from":"directory","directoryEntryId":id]
+        if keyMode{body["connectsWith"]="key"}
+        loading=true
+        Task{
+            defer{loading=false}
+            do{
+                _=try await client.call("/api/v2/organizations/"+client.config.org+"/apps",body)
+                changed();dismiss()
+            }catch{message=t("Check organization permissions and app settings.","请检查组织权限及应用设置。")}
+        }
+    }
+    @ViewBuilder func action(_ entry:Client.Object,_ key:Bool)->some View{
+        let mode=key ? "API Key":entry["connectsWith"] as? String ?? ""
+        let variant=key ? (entry["keyVersion"] as? Client.Object ?? [:]):entry
+        let count=variant["actionCount"] as? Int
+        let suffix=count.map{" · "+String($0)+t(" actions"," 个操作")} ?? ""
+        if variant["appId"] is String {Text(t("Added","已添加")+" · "+mode+suffix).font(.footnote)}
+        else{Button(t("Add","添加")+" · "+mode+suffix){keyMode=key;addition=entry}.buttonStyle(.borderless)}
+    }
+    var body:some View{
+        List{
+            Picker(t("Source","来源"),selection:$source){
+                Text(t("All connectors","全部连接器")).tag("directory")
+                Text(t("Catalogue","内置目录")).tag("catalogue")
+            }.pickerStyle(.segmented).onChange(of:source){load()}
+            if !message.isEmpty{Text(message)}
+            if let total{Text(String(entries.count)+" / "+String(total)).font(.caption)}
+            ForEach(entries.indices,id:\.self){i in
+                let entry=entries[i]
+                VStack(alignment:.leading,spacing:8){
+                    Text(entry["title"] as? String ?? "").font(.headline)
+                    Text(entry["summary"] as? String ?? "").font(.footnote).foregroundStyle(.secondary)
+                    if let reason=entry["cannotConnect"] as? String{Text(reason)}
+                    else{
+                        action(entry,false)
+                        if entry["keyVersion"] is Client.Object{action(entry,true)}
+                    }
+                }
+            }
+            if loading{ProgressView()}
+            else if !cursor.isEmpty{Button(t("Load more","加载更多")){load(next:true)}}
+        }.navigationTitle("OpenBot").searchable(text:$query)
+        .onSubmit(of:.search){load()}.onAppear{load()}
+        .onChange(of:query){version=UUID();entries=[];cursor="";loading=false;if query.isEmpty{load()}}
+        .confirmationDialog(t("Add to organization?","添加到组织？"),isPresented:Binding(get:{addition != nil},set:{if !$0{addition=nil}}),presenting:addition){entry in
+            Button(entry["title"] as? String ?? "OpenBot"){install(entry)}
         }
     }
 }

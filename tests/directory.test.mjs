@@ -154,3 +154,24 @@ test('a timed out write reuses its key until acknowledged', async()=>{
   assert.equal(keys[0],keys[1])
   assert.notEqual(keys[1],keys[2])
 })
+test('browse the entire organization directory and add the key variant only on request',async()=>{
+  const {connectors}=await import('../desktop/directory.mjs')
+  const config={engine:'OpenBot',origin:'https://example.org',org:'org',token:'fixture',target:'chat'}
+  const page=await connectors(config,{action:'directory',search:'a + b',cursor:'next+page'},async(url,opts)=>{
+    const params=new URL(url).searchParams
+    assert.equal(params.get('search'),'a + b')
+    assert.equal(params.get('cursor'),'next+page')
+    assert.equal(params.get('source'),'directory')
+    assert.equal(opts.method,'GET')
+    return Response.json({total:2456,nextCursor:'more',entries:[{id:'directory:example',title:'Test',summary:'Demo',actionCount:9,keyVersion:{actionCount:5}}]})
+  })
+  assert.equal(page.total,2456)
+  assert.equal(page.items[0].key.count,5)
+  const add={action:'install',binding:page.binding,id:page.items[0].id,key:true}
+  await assert.rejects(connectors({...config,org:'elsewhere'},add),/stale/)
+  await connectors(config,add,async(url,opts)=>{
+    assert.equal(opts.method,'POST')
+    assert.deepEqual(JSON.parse(opts.body),{from:'directory',directoryEntryId:'directory:example',connectsWith:'key'})
+    return Response.json({id:'installed'})
+  })
+})

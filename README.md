@@ -123,3 +123,17 @@ Click the seal to open ViviBot alongside your work. Drag it to reposition it. Dr
 Click Send to VAI Space below an answer, edit it and append it to the current project notes (4,000 characters total) or transfer a Markdown file. OpenChamber and V-Scheduler render Markdown and display partial replies when available. Otherwise the final reply appears on completion. The workspace adds no public API.
 
 Desktop keeps unsent drafts separate by connection and conversation. Only local hosts and direct model connections can start isolated chats. A NAS bot with a fixed remote conversation follows that conversation. Saving identical model settings preserves chat history. Changing the provider key or model requires confirmation before clearing that provider’s saved conversations.
+
+## Direct connections and organization apps
+
+Open ViviBot → Apps → Connectors. For a direct connection select a service, enter an account label and a service access token with read permission, then verify and add. Preview shows recent repository or file names, mail labels or folders, calendar names, channels, teams, page links, assigned issues or companies. Choose Insert into draft to review what will be sent. For remote tools, search MCP Registry or enter a trusted HTTPS Streamable HTTP URL. Only enter a Bearer token for the intended server. Preview lists tools. Review the schema, enter a JSON object and confirm the exact server, tool and arguments. A call can change data or incur fees. Check the service before retrying a timeout.
+
+Sync connection to Console shares the label, provider and MCP address where applicable. Never include secrets in labels or URLs. Other devices need a working Console connections service and a short-lived grant or fresh authorization. Disconnect separately on the device and in Console. Revoke provider access at the provider. Direct connections work independently of OpenBot. In OpenBot, open All connectors to search the organization’s available directory and add an app with permission. An API key option there still uses the organization's integration provider.
+
+On desktop, use + Gmail or + Outlook to sign in. Successful sign-in adds the mailbox to sidebar Mail. Gmail requires the Google desktop OAuth client in ~/.config/viviagent/google-desktop.json or an app password through Mail. VOS has no Mail sidebar.
+
+进入 ViviBot → 应用 → 连接器。选择本机直连的服务，填写账号备注和有读取权限的服务访问令牌，验证并添加。预览可查看仓库、文件、邮件标签或文件夹、日历、频道、团队、页面链接、分配的问题或公司。点「插入草稿」后核对再发送。远程工具可在 MCP Registry 搜索，或直接填写可信的 HTTPS Streamable HTTP 地址。只向对应服务器提供 Bearer 令牌。点「预览」查看工具，按输入格式填写 JSON 对象，核对服务器、工具和参数后再确认。调用可能修改数据或计费，超时后请先检查服务端执行结果。
+
+「同步连接到 Console」会共享备注、服务类型及适用的 MCP 地址。不要把密钥写入备注或地址。其他设备需要 Console 连接接口可用并取得短期授权，或由用户重新授权。本机与 Console 需分别断开，彻底撤销授权请到服务商的设置中操作。直连无需登录 OpenBot。在 OpenBot 的全部连接器目录可按组织权限查找并添加应用。这里的 API Key 选项仍由组织的集成服务提供。
+
+桌面端点 + Gmail 或 + Outlook 登录，成功后邮箱自动出现在侧栏 Mail。Gmail 需配置 Google 桌面 OAuth 客户端或在 Mail 使用应用专用密码。VOS 不添加 Mail 侧栏。

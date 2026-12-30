@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {hub} from './hub.mjs'
@@ -23,7 +24,16 @@ async function identity(value:string) {
   if(data.code!==undefined && data.code!==0)return
   const claims=data.data??data
   const sub=claims.sub??claims.id??claims.user_id
-  if((typeof sub==='string'&&sub.trim())||Number.isSafeInteger(sub))return {owner:String(sub)}
+  if((typeof sub==='string'&&sub.trim())||Number.isSafeInteger(sub))return {owner:String(sub),platform:async(path:string,method='GET',body?:unknown,revision?:string)=>{
+    const gateway=new URL(process.env.VOS_OIDC_USERINFO_URL||'http://172.17.0.1:8105/v1000/oauth2/userinfo')
+    const url=gateway.origin+path.replace('/api/v1/vivi/','/v1000/vivi/')
+    const result=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{
+      Authorization:'Bearer '+value,...(revision!=null?{'If-Match':String(revision)}:{}),
+      ...(method==='GET'?{}:{'Idempotency-Key':randomUUID(),'Content-Type':'application/json'})
+    },body:body&&JSON.stringify(body)})
+    if(!result.ok)throw Error('Console')
+    return result.status===204?{}:result.json()
+  }}
 }
 export const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')

@@ -9,7 +9,16 @@ const assert=require('node:assert/strict')
  page.on('pageerror',e=>errors.push(e.message))
  await page.addInitScript(()=>{
    window.watchBot=(_,language)=>{window.changeLanguage=language}
-   window.viviBot=async(op,data)=>op==='connectors'?{items:data.action==='bots'?[{title:'Work Bot',id:'a',pinned:false}]:[{appId:'mail',title:'Outlook',revoked:false}]}:op==='hosts'?[{label:'NAS · A',id:'a'},{label:'NAS · B',id:'b'}]:op==='catalogue'?[{label:'Sample model',name:'linked-'+data.id}]:op==='conversations'?{items:[{id:'thread',name:'Work',botId:'bot'},{id:'pin',name:'Travel',pinned:true}]}:op==='context'?'User — test':op==='models'?['vos:abc:provider/chat']:({engine:data.engine,configured:data.engine==='Local',history:op==='send'?[{user:true,text:data.text},{text:'answer'}]:[]})
+   const local=[],cloud=[]
+   window.viviBot=async(op,data)=>op==='mailApps'?[{id:'mail',provider:'gmail',label:'mail@example.invalid'}]:op==='directApps'||op==='accountApps'?(()=>{
+     const rows=op==='directApps'?local:cloud
+     if(data.action==='list')return rows
+     if(data.action==='read')return {items:['sample/repo']}
+     if(data.action==='remove'){rows.splice(0);return {}}
+     if(op==='accountApps'&&data.token)throw Error('leak')
+     rows.push({id:'one',label:data.label,provider:data.provider,state:'ready'})
+     return {id:'one'}
+   })():op==='connectors'?{items:data.action==='bots'?[{title:'Work Bot',id:'a',pinned:false}]:[{appId:'mail',title:'Outlook',revoked:false}]}:op==='hosts'?[{label:'NAS · A',id:'a'},{label:'NAS · B',id:'b'}]:op==='catalogue'?[{label:'Sample model',name:'linked-'+data.id}]:op==='conversations'?{items:[{id:'thread',name:'Work',botId:'bot'},{id:'pin',name:'Travel',pinned:true}]}:op==='context'?'User — test':op==='models'?['vos:abc:provider/chat']:({engine:data.engine,configured:data.engine==='Local',history:op==='send'?[{user:true,text:data.text},{text:'answer'}]:[]})
  })
  await page.goto('file://'+process.cwd()+'/desktop/chat.html?host=ViviPI&locale=zh')
  await page.locator('#workspace nav button').first().waitFor()
@@ -22,6 +31,27 @@ const assert=require('node:assert/strict')
  await page.locator('#workspace nav button').first().click()
  await page.click('#connectors')
  await page.getByText('Outlook',{exact:true}).waitFor()
+ const apps=page.locator('#apps')
+ await apps.getByText('mail@example.invalid').waitFor()
+ await apps.getByLabel('本机直连').selectOption('github')
+ await apps.getByRole('button',{name:'连接',exact:true}).first().click()
+ await apps.locator('.add-app input').first().fill('Demo')
+ await apps.locator('input[type=password]').fill('sample')
+ await apps.locator('.add-app button').first().click()
+ await apps.getByText('GitHub · Demo').waitFor()
+ page.once('dialog',d=>d.accept())
+ await apps.getByText('同步连接到 Console').last().click()
+ await apps.getByText('GitHub · Demo').nth(1).waitFor()
+ await apps.getByText('预览',{exact:true}).last().click()
+ await apps.getByText('sample/repo').waitFor()
+ page.once('dialog',d=>d.accept())
+ await apps.getByText('断开连接',{exact:true}).last().click()
+ await apps.getByText('GitHub · Demo').nth(1).waitFor({state:'detached'})
+ assert.equal(await apps.getByText('GitHub · Demo').count(),1)
+ page.once('dialog',d=>d.accept())
+ await apps.getByText('mail@example.invalid',{exact:true}).locator('..').getByRole('button').click()
+ await apps.getByText('Gmail · mail@example.invalid').waitFor()
+ await apps.getByText('Outlook',{exact:true}).waitFor()
  await page.click('[data-section=bots]')
  await page.getByText('Work Bot').waitFor()
  await page.click('#closeApps')

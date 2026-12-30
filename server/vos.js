@@ -30,7 +30,7 @@ function promptFile(file){
 async function api(path,method='GET',body){
   if(!token)throw Error('401')
   const response=await fetch('api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    redirect:'error',credentials:'omit',cache:'no-store',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)})
+    redirect:'error',credentials:'omit',cache:'no-store',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(['directApps','accountApps'].includes(path)?60000:15000)})
   if(!response.ok)throw Error(String(response.status))
   return response.json()
 }
@@ -379,7 +379,7 @@ $('connectors').onclick=()=>{
     'ID организации и токен API нужны только для приложений OpenBot. OpenChamber и V-Scheduler работают без них.',
     'Seules les applications OpenBot nécessitent un identifiant d’organisation et un jeton API. OpenChamber et V-Scheduler fonctionnent sans eux.'
   ][ui.index()]
-  box.querySelector('h2').textContent='OpenBot · '+ui.say('connectors')
+  box.querySelector('h2').textContent=ui.say('connectors')
   box.querySelector('p').textContent=msg
 }
 

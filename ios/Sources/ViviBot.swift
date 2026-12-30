@@ -2,7 +2,8 @@ import SwiftUI
 import Security
 
 @main struct ViviBotApp: App {
-    var body: some Scene { WindowGroup { Chat() } }
+    @StateObject private var account=ConsoleLogin()
+    var body: some Scene { WindowGroup { Chat().environmentObject(account) } }
 }
 
 private let navy = Color(red:0.20,green:0.33,blue:0.46)
@@ -213,6 +214,7 @@ private struct Conversation:View {
         }.tint(scheme == .light ? navy : .cyan)
 
          .toolbar {
+            ToolbarItem(placement:.topBarTrailing){NavigationLink {AppsView(draft:$room.draft)} label:{Image(systemName:"puzzlepiece.extension")}.accessibilityLabel(t("Apps","应用"))}
             if engine == .openBot, connected, let config=Connection.load(engine) {
                 ToolbarItem(placement:.topBarTrailing){
                     NavigationLink {OpenBotWorkspace(config:config)} label:{Image(systemName:"square.grid.2x2")}

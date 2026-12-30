@@ -1,3 +1,6 @@
+import {direct,connections} from '../desktop/apps.mjs'
+import {createCipheriv,createDecipheriv} from 'node:crypto'
+import {readFileSync,writeFileSync} from 'node:fs'
 import {services,connectors,conversations} from '../desktop/directory.mjs'
 import {models,complete,endpoints} from '../desktop/models.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,6 +11,29 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const digest = s=>createHash('sha256').update(s).digest('hex')
 export function hub(file,origins,fetcher=fetch) {
   const db=new DatabaseSync(file)
+  let key=randomBytes(32)
+  if(file!==':memory:'){
+    try{writeFileSync(file+'.apps-key',key,{flag:'wx',mode:0o600})}
+    catch(e){if(e.code!=='EEXIST')throw e;key=readFileSync(file+'.apps-key')}
+  }
+  db.exec('CREATE TABLE IF NOT EXISTS direct_apps(owner TEXT PRIMARY KEY, data BLOB)')
+  function localApps(owner){
+    const load=()=>{
+      const data=get('SELECT data FROM direct_apps WHERE owner=?',owner)?.data
+      if(!data)return []
+      const cipher=createDecipheriv('aes-256-gcm',key,data.slice(0,12))
+      cipher.setAAD(Buffer.from(owner))
+      cipher.setAuthTag(data.slice(12,28))
+      return JSON.parse(Buffer.concat([cipher.update(data.slice(28)),cipher.final()]).toString())
+    }
+    const save=rows=>{
+      const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv)
+      cipher.setAAD(Buffer.from(owner))
+      const data=Buffer.concat([cipher.update(JSON.stringify(rows)),cipher.final()])
+      run('INSERT OR REPLACE INTO direct_apps VALUES(?,?)',owner,Buffer.concat([iv,cipher.getAuthTag(),data]))
+    }
+    return direct({load,save,allowed:()=>true,transport:fetcher})
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS devices (owner TEXT,id TEXT PRIMARY KEY,hash TEXT UNIQUE,name TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS links (owner TEXT,engine TEXT,config TEXT,PRIMARY KEY(owner,engine));
     CREATE TABLE IF NOT EXISTS jobs (owner TEXT,id TEXT PRIMARY KEY,request TEXT,engine TEXT,text TEXT,status TEXT,output TEXT,created INTEGER,UNIQUE(owner,request));
@@ -56,6 +82,12 @@ export function hub(file,origins,fetcher=fetch) {
     const {owner,id:device}=user
     if(!owner)fail(401)
     const admin=()=>{if(device)fail(403)}
+    if(method==='POST'&&path==='directApps'){admin();return localApps(owner)(body)}
+    if(method==='POST'&&path==='accountApps'){
+      admin()
+      if(!user.platform)fail(403)
+      return connections(user.platform,body,fetcher)
+    }
     if(method==='POST'&&(path==='conversations'||(path==='links'&&body.engine==='OpenBot'&&!body.token))){
       admin()
       const {origin,org,cursor}=body
