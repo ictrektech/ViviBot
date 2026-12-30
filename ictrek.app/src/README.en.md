@@ -9,3 +9,11 @@ Use Devices at the top left to authorize a phone or desktop. In its VOS settings
 Open **Guide and API** in settings for request formats and troubleshooting.
 
 Choose OpenChamber or V-Scheduler under Service and pick a Model. OpenChamber uses the selected project's tools and permissions. V-Scheduler offers chat only. Retry failed connections or explicitly switch services. Go to Connectors → Connect, grant access on the provider page, then return to verify and refresh. Reconnect revoked accounts. Ask your administrator about organization-only apps.
+
+## VAI Space · ViviBot
+
+VAI Space requires OpenChamber and ViviBot. The store installs them or reuses compatible installations. V-Scheduler is optional. Once authorized, choose an available model under Models and compute.
+
+Click the seal to open ViviBot alongside your work. Drag it to reposition it. Drop a task, selected text or text files on it and review the draft before sending. Tasks include only the title, source, status and time. Quote project adds the project name, notes and reference titles. The attachment button also accepts files. Non-text attachments use OpenChamber, up to eight files totaling 8 MiB. Click × to remove one. File support depends on the model and tools. Use file transfer for unsupported items. Hiding the panel keeps the draft on this page. Save your work before switching accounts or projects.
+
+Click Send to VAI Space below an answer, edit it and append it to the current project notes (4,000 characters total) or transfer a Markdown file. OpenChamber and V-Scheduler render Markdown and display partial replies when available. Otherwise the final reply appears on completion. The workspace adds no public API.

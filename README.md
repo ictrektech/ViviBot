@@ -101,3 +101,23 @@ On VOS open Apps in the sidebar. On iOS open the grid in a connected OpenBot cha
 ### Release numbering
 
 Use MAJOR.MINOR.PATCH. Increment PATCH for each release unless the request explicitly names a minor or major release. Track the iOS marketing version in ios/project.yml separately from the monotonically increasing internal upload number.
+
+### Desktop workspace
+
+Open ViviBot in the agent sidebar. Chats searches recent conversations for the selected connection. New chat keeps the previous conversation under that connection. The encrypted local archive is limited to 39 previous conversations and roughly 8 million characters, always retaining the last one. Changing a saved endpoint or disconnecting clears its local conversation store. Services lists the host app, saved VOS accounts and remote providers. Apps opens the OpenBot connector, bot, approval and artifact directory. Cloud PC opens optional OpenBot setup. Devices opens the host manager. On narrow windows these controls move below the composer.
+
+Regenerate desktop/vivi.js and desktop/vivi.css on the Linux build host using `VIVI_DESKTOP=1 bash scripts/build-workspace.sh "$HOME/dev/build/vai/vivibot/desktop-web"`. Copy both generated resources back to desktop/ and run sync.py for each host. The desktop and VOS bundles use the same pinned upstream components.
+
+## VAI Space · ViviBot
+
+安装 VAI 空间时，商店会一并安装 OpenChamber 和 ViviBot，或复用兼容版本。V-Scheduler 可选，安装并授权后可在「模型与算力」选择可用模型。
+
+点海豹在当前页面旁打开 ViviBot，拖动海豹可移位。将任务、选中文字或文本文件拖到海豹上，先核对草稿再发送。任务仅引用标题、来源、状态和时间。「引用项目」加入项目名、笔记和引用标题。附件按钮也可选文件，非文本附件使用 OpenChamber，最多 8 个、合计 8 MiB，点 × 可移除。文件解析取决于模型与工具。无法添加时可选择文件传递。收起后本页保留输入，切换项目或账号前请自行保存。
+
+在回答下点「传递到空间」，可编辑后追加到当前项目笔记（合计最多 4000 字符），或作为 Markdown 文件传递。V-Scheduler 和 OpenChamber 支持增量显示及 Markdown 排版，上游未提供增量时显示最终回答。空间交互未新增公共 API。
+
+VAI Space requires OpenChamber and ViviBot. The store installs them or reuses compatible installations. V-Scheduler is optional. Once authorized, choose an available model under Models and compute.
+
+Click the seal to open ViviBot alongside your work. Drag it to reposition it. Drop a task, selected text or text files on it and review the draft before sending. Tasks include only the title, source, status and time. Quote project adds the project name, notes and reference titles. The attachment button also accepts files. Non-text attachments use OpenChamber, up to eight files totaling 8 MiB. Click × to remove one. File support depends on the model and tools. Use file transfer for unsupported items. Hiding the panel keeps the draft on this page. Save your work before switching accounts or projects.
+
+Click Send to VAI Space below an answer, edit it and append it to the current project notes (4,000 characters total) or transfer a Markdown file. OpenChamber and V-Scheduler render Markdown and display partial replies when available. Otherwise the final reply appears on completion. The workspace adds no public API.

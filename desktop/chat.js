@@ -95,6 +95,7 @@ function paint(view) {
   const bottom = thread.scrollHeight-thread.clientHeight-thread.scrollTop<60
   const key = JSON.stringify([selected,locale,view.history,view.configured,view.busy])
   if (key!==last) {
+    window.dispatchEvent(new Event('vivi-chats'))
     thread.replaceChildren()
     if (!view.history.length) {
       const empty = document.createElement('div')
@@ -104,13 +105,18 @@ function paint(view) {
       empty.append(title,view.configured ? (route.selectedOptions[0].text) :
         t('Set up the selected connection.','请配置所选连接。'))
       if (!view.configured) empty.append(button(t('Set up connection','设置连接'),settings))
-      thread.append(view.configured?ui.welcome():empty)
+      if(view.configured){
+        const welcome=ui.welcome()
+        welcome.append(button(ui.say('connectors'),()=>$('connectors').click()))
+        thread.append(welcome)
+      }else thread.append(empty)
     }
     for (const item of view.history) {
       if (!item.text) continue
       const bubble = document.createElement('article')
       if (item.user) bubble.className='user'
-      bubble.textContent=item.text
+      if(!item.user&&window.viviMarkdown)window.viviMarkdown(bubble,item.text)
+      else bubble.textContent=item.text
       thread.append(bubble)
     }
     if (!last || bottom) thread.scrollTop = thread.scrollHeight
@@ -250,6 +256,10 @@ $('cloudModel').onclick=$('settings').onclick=settings
 $('cancel').onclick=()=>$('panel').close()
 $('panel').onclose=()=>{$('token').value='';box.focus()}
 $('forget').onclick=async()=>{
+  if(selected==='Local'||selected?.startsWith('linked-')){
+    if(await window.viviWorkspace.open())$('panel').close()
+    return
+  }
   if(confirm(t('Clear this local conversation?','清空此连接的本地记录？')) && await request('forget')) {
     box.value=''
     resize()
@@ -379,4 +389,29 @@ $('services').onclick=async()=>{
   }catch{
     if(id===serviceRequest)area.textContent=t('Check the OpenBot connection','请检查 OpenBot 连接')
   }finally{if(id===serviceRequest)$('services').disabled=false}
+}
+
+// The sidebar uses the same host, model and account state as the composer.
+window.viviWorkspace={
+  locale:ui.index,
+  local:()=>!!current?.configured && (selected==='Local'||selected?.startsWith('linked-')||['Mesh','Zen'].includes(selected)),
+  ready:()=>!!current&&!current.busy&&!current.paused,
+  rows:()=>current?.chats||[],
+  async open(id){
+    if(!this.ready()||!this.local())return
+    const dest=selected
+    if(await request('openChat',{id}) && selected===dest){
+      box.focus()
+      thread.scrollTop=thread.scrollHeight
+      return true
+    }
+  },
+  async choose(value,configure){
+    if(route.disabled)return
+    if(route.value!==value){route.value=value;await switchBot()}
+    if(configure&&route.value===value&&current&&!$('panel').open)settings()
+  },
+  devices:()=>$('manageHosts').click(),
+  configureExternal:()=>window.viviWorkspace.choose('direct',true),
+  directory:root=>ui.mount(root,()=>window.viviWorkspace.configureExternal())
 }

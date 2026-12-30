@@ -78,3 +78,22 @@ test('switch OpenBot conversation without forwarding the key across organization
   assert.throws(()=>c.request('configure',{...next,origin:'https://other.example.org'}))
   assert.throws(()=>c.request('configure',{...next,org:'other'}))
 })
+test('desktop chat switch restores history and host state, clearing removes archived chats',async()=>{
+ let record={history:[{user:true,text:'first'}],state:{id:'A'}}
+ const c=controller({host:async()=>{},load:()=>record,save:(_,v)=>{record=v},allowed:()=>true,notify:()=>{}})
+ const use=(command,id)=>c.request(command,{engine:'Local',id})
+ const fresh=use('openChat')
+ assert.deepEqual(fresh.history,[])
+ assert.equal(fresh.chats[0].title,'first')
+ record.history=[{user:true,text:'second'}]
+ record.state={id:'B'}
+ const restored=use('openChat',fresh.chats[0].id)
+ assert.equal(record.state.id,'A')
+ assert.equal(restored.history[0].text,'first')
+ assert.equal(restored.chats[1].title,'second')
+ assert.throws(()=>use('openChat','foreign'))
+ record.state.pending=true
+ assert.throws(()=>use('openChat'))
+ use('forget')
+ assert.deepEqual(use('view').chats,[])
+})

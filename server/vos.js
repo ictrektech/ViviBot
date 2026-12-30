@@ -4,6 +4,29 @@ const t=translate
 document.documentElement.lang=navigator.language
 let token='',current,seq=0
 const drafts=new Map()
+const attachments=[]
+const tray=document.createElement('div')
+tray.className='attachments'
+$('composer').before(tray)
+function showFiles(){
+  tray.replaceChildren()
+  tray.hidden=selected!=='OpenChamber'||!attachments.length
+  for(const file of attachments){
+    const remove=document.createElement('button')
+    remove.type='button'
+    remove.textContent=file.name+' ×'
+    remove.onclick=()=>{attachments.splice(attachments.indexOf(file),1);showFiles()}
+    tray.append(remove)
+  }
+}
+function promptFile(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onerror=()=>reject(reader.error)
+    reader.onload=()=>resolve({name:file.name,uri:reader.result})
+    reader.readAsDataURL(file)
+  })
+}
 async function api(path,method='GET',body){
   if(!token)throw Error('401')
   const response=await fetch('api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
@@ -39,7 +62,8 @@ async function refresh(){
       if(!text)continue
       const bubble=document.createElement('article')
       if(mine)bubble.className='user'
-      bubble.textContent=text
+      if(!mine&&window.viviMarkdown)window.viviMarkdown(bubble,text)
+      else bubble.textContent=text
       thread.append(bubble)
     }
   }
@@ -54,6 +78,7 @@ $('engine').onchange=()=>{
   localChat.close()
   drafts.set(selected,$('message').value)
   selected=$('engine').value
+  showFiles()
   $('message').value=drafts.get(selected)||''
   $('thread').replaceChildren()
   $('send').disabled=true
@@ -64,7 +89,18 @@ $('composer').onsubmit=async e=>{
   const text=$('message').value.trim(),device=selected
   if(!text||$('send').disabled)return
   $('send').disabled=true
-  if(localChat.active(device))return localChat.send(text)
+  if(localChat.active(device)){
+    if(device!=='OpenChamber'||!attachments.length)return localChat.send(text)
+    const files=attachments.slice()
+    $('engine').disabled=true
+    tray.inert=true
+    try{
+      const payload=await Promise.all(files.map(promptFile))
+      if(await localChat.send(text,payload))attachments.splice(0,files.length)
+    }catch{report(Error('File'));$('send').disabled=false}
+    finally{tray.inert=false;$('engine').disabled=false;showFiles()}
+    return
+  }
   try{
     await api('tasks','POST',{text,device,requestId:crypto.getRandomValues(new Uint32Array(5)).join('-')})
     if(device===selected&&$('message').value.trim()===text)$('message').value=''
@@ -182,7 +218,9 @@ if(first&&!first.value)first.text=$('model').disabled?t('Connection failed','连
 }
 $('send').disabled=true
 $('engine').disabled=true
-authorizeViviBot().then(value=>{token=value;$('engine').disabled=false;return refresh()}).catch(report)
+authorizeViviBot().then(value=>{token=value;$('engine').disabled=false;return refresh()}).then(()=>{
+  if(spaceFrame?.dataset.vaiWorkspace==='1')spaceFrame.dispatchEvent(new Event('vai:bot-ready'))
+}).catch(report)
 
 $('models').textContent=t('Load models','加载模型')
 $('createKey').textContent=t('Sign in with Console and create a Token Mesh key','使用 Console 登录并创建 Token Mesh 密钥')
@@ -328,12 +366,10 @@ async function observeLocale(){
 observeLocale().catch(()=>{})
 
 // A missing personal OpenBot link is normal for a local VOS user.
-const listConnectors=$('connectors').onclick,refreshDirectory=$('syncApps').onclick
-let catalogRequest=0
-$('connectors').onclick=$('syncApps').onclick=async()=>{
-  if($('catalog').open&&$('apps').querySelector('.bot-tabs'))return refreshDirectory()
-  const ticket=++catalogRequest
-  const box=$('catalog'),area=$('apps')
+const listConnectors=$('connectors').onclick
+$('connectors').onclick=()=>{
+  listConnectors()
+  const box=$('catalog')
   const msg=[
     'OpenBot is optional. Link an organization and API token to use its apps. OpenChamber and V-Scheduler work without it.',
     '本机的 OpenChamber 和 V-Scheduler 无需绑定。只有使用 OpenBot 里的应用时，才需要连接外部服务，填写组织 ID 和 API 令牌。',
@@ -345,22 +381,6 @@ $('connectors').onclick=$('syncApps').onclick=async()=>{
   ][ui.index()]
   box.querySelector('h2').textContent='OpenBot · '+ui.say('connectors')
   box.querySelector('p').textContent=msg
-  area.replaceChildren()
-  if(!box.open)box.showModal()
-  try{
-    const status=await api('status')
-    if(!box.open||ticket!==catalogRequest)return
-    if(status.links.some(link=>link.engine==='OpenBot'))return listConnectors()
-    const button=document.createElement('button')
-    button.textContent=ui.say('connect')+' OpenBot'
-    button.onclick=async()=>{
-      box.close()
-      await configureExternal()
-    }
-    area.append(button)
-  }catch(e){
-    if(box.open&&ticket===catalogRequest)area.textContent=e.message==='401'?t('Reopen from VOS to sign in','请从 VOS 重新打开并授权'):ui.say('unavailable')
-  }
 }
 
 // Resolve credentials only on the server and only after an explicit status request.
@@ -370,3 +390,38 @@ window.viviWorkspace.computer=async()=>{
 }
 window.viviWorkspace.configureExternal=configureExternal
 window.viviWorkspace.directory=root=>ui.mount(root,configureExternal)
+
+// The trusted same-origin VAI space owns the navigation. Drafts stay in
+// memory and never enter a URL, storage or an automatic model request.
+const spaceFrame=window.frameElement
+if(spaceFrame?.dataset.vaiWorkspace==='1'){
+  document.body.classList.add('in-space')
+  spaceFrame.addEventListener('vai:bot-open',async event=>{
+    const detail=event.detail
+    if(!detail||typeof detail.text!=='string'||typeof detail.model!=='string'||$('engine').disabled)return
+    const box=$('message')
+    const files=detail.files||[]
+    if(!Array.isArray(files)||files.length+attachments.length>8||[...files,...attachments].reduce((n,f)=>n+f.size,0)>8388608)return
+    const target=files.length?'OpenChamber':detail.model?'V-Scheduler':selected
+    const existing=target===selected?box.value:drafts.get(target)||''
+    const combined=[existing,detail.text].filter(Boolean).join('\n\n')
+    if(box.maxLength>=0&&combined.length>box.maxLength)return
+    event.preventDefault()
+    const switching=target!==selected
+    if(switching)$('engine').value=target
+    const ready=switching?$('engine').onchange():null
+    attachments.push(...files)
+    showFiles()
+    box.value=combined
+    box.dispatchEvent(new Event('input'))
+    box.focus()
+    await ready
+    if(target!==selected||files.length)return
+    if(detail.model){
+      const model=$('model')
+      const opt=Array.from(model.options).find(o=>o.text===detail.model)
+      if(opt&&model.value!==opt.value){model.value=opt.value;model.onchange()}
+      if(!opt)$('status').textContent=t('Choose model','选择模型')+' · '+detail.model
+    }
+  })
+}

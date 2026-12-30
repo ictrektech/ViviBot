@@ -63,7 +63,8 @@ const {randomUUID}=require('node:crypto')
     }}
   })
   let firstDocument=true
-  let started=false,projects=[],mkdir=0
+  let started=false,projects=[],mkdir=0,ws,early=false
+  await page.routeWebSocket('**/api/global/event/ws',socket=>{ws=socket})
   page.once('dialog',async d=>{if(d.type()==='confirm'&&d.message().includes('ViviBot'))await d.accept();else await d.dismiss()})
   await page.route('**/app/com.ictrek.openchamber/**',async route=>{
     const req=route.request(),url=req.url()
@@ -90,7 +91,19 @@ const {randomUUID}=require('node:crypto')
      'session/ses_one/message?limit=200&order=desc':started?[{type:'idle'},{type:'assistant',content:[{type:'text',text:'Agent OK'}]},{type:'user',text:'hello',id:'u'}]:[],
      'session/ses_one/prompt':{}
     }
-    if(url.endsWith('/prompt'))started=true
+    if(url.endsWith('/prompt')){
+      if(req.postDataJSON().files){
+        assert.deepEqual(req.postDataJSON().files,[{name:'example.pdf',uri:'data:application/pdf;base64,YWJj'}])
+        started=true
+        return route.fulfill({status:204})
+      }
+      const delta=(sessionID,delta)=>ws.send(JSON.stringify({type:'event',payload:{type:'session.text.delta',data:{sessionID,delta}}}))
+      delta('ses_other','WRONG')
+      delta('ses_one','**Partial**')
+      await page.locator('article.markdown strong').waitFor({timeout:4000})
+      assert.equal(await page.locator('article.markdown').innerText(),'Partial')
+      early=started=true
+    }
     if(url.endsWith('/sessions'))assert.equal(req.postDataJSON().projectId,projects[0].id)
     return route.fulfill({json:{data:data[url.split('/api/')[1]]}})
   })
@@ -98,9 +111,10 @@ const {randomUUID}=require('node:crypto')
     const req=route.request()
     assert.equal(req.headers().authorization,'Bearer one')
     if(req.url().endsWith('/models'))return route.fulfill({json:{models:['org/chat','org/ocr'].map(qualified=>({qualified,kind:'chat',endpoints:['chat_completions']}))}})
+    assert.equal(req.postDataJSON().stream,true)
     assert.equal(req.postDataJSON().model,'org/chat')
     assert.equal(req.postDataJSON().messages.length,1)
-    return route.fulfill({json:{choices:[{message:{content:'Scheduler OK'}}]}})
+    return route.fulfill({contentType:'text/event-stream',body:['**Scheduler',' OK**'].map(content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\r\n\r\n').join('')+'data: [DONE]\n\n'})
   })
   await page.goto(root)
   for(const [name,reply] of [['OpenChamber','Agent OK'],['V-Scheduler','Scheduler OK']]){
@@ -112,6 +126,9 @@ const {randomUUID}=require('node:crypto')
       await page.click('#connectors')
       await page.locator('#apps button').first().waitFor()
       assert.match(await page.locator('#catalog').innerText(),/无需绑定/)
+      await page.locator('#apps').getByText('Gmail',{exact:true}).waitFor()
+      await page.locator('#apps input').fill('Outlook')
+      assert.equal(await page.locator('#apps').getByText('Gmail',{exact:true}).isVisible(),false)
       await page.click('#closeApps')
       await page.fill('#message','draft')
       for(const [locale,label] of [['ja','モデル'],['fr','Modèle'],['ko','모델'],['ru','Модель'],['zh-TW','模型'],['en','Model'],['zh-CN','模型']]){
@@ -124,6 +141,8 @@ const {randomUUID}=require('node:crypto')
     await page.fill('#message','hello')
     await page.click('#send')
     await page.getByText(reply).waitFor()
+    if(name==='OpenChamber')assert.equal(early,true)
+    if(name==='V-Scheduler')assert.equal(await page.locator('#thread strong').innerText(),'Scheduler OK')
     await page.locator('#workspace nav button').first().waitFor({timeout:5000})
     await page.setViewportSize({width:1280,height:780})
     const rail=page.locator('#workspace nav button')
@@ -145,6 +164,30 @@ const {randomUUID}=require('node:crypto')
     await page.setViewportSize({width:1280,height:780})
   }
   console.log('PASS OpenChamber project + prompt, Scheduler qualified model + isolated history')
+  started=false
+  await page.evaluate(root=>{
+    const f=document.createElement('iframe')
+    f.style='position:fixed;top:0;left:0;width:430px;height:720px;z-index:99'
+    f.dataset.vaiWorkspace='1'
+    f.addEventListener('vai:bot-ready',()=>f.dispatchEvent(new CustomEvent('vai:bot-open',{
+      detail:{text:'hello',model:'',files:[new File(['abc'],'example.pdf',{type:'application/pdf'})]},cancelable:true
+    })))
+    f.addEventListener('vai:bot-answer',e=>window.answer=e.detail)
+    f.src=root;document.body.append(f)
+  },root)
+  const embedded=page.frameLocator('iframe[data-vai-workspace]')
+  await embedded.getByText('example.pdf ×').waitFor()
+  assert.equal(await embedded.locator('#message').inputValue(),'hello')
+  assert.equal(started,false)
+  await embedded.locator('#model').selectOption('0')
+  await embedded.locator('#send').click()
+  await embedded.locator('.return-answer').click()
+  assert.equal(await page.evaluate(()=>window.answer),'Agent OK')
+  assert.equal(await embedded.locator('.attachments button').count(),0)
+  await page.locator('iframe[data-vai-workspace]').evaluate(f=>f.dispatchEvent(new CustomEvent('vai:bot-section',{detail:'apps'})))
+  await embedded.locator('.bot-directory').waitFor()
+  await page.locator('iframe[data-vai-workspace]').evaluate(f=>f.remove())
+  console.log('PASS VAI dock, attachment consent, OpenChamber payload, return answer and app panel')
   await page.selectOption('#engine','OpenBot')
   await page.getByText('请在右上角设置连接').waitFor()
   for(const engine of ['OpenBot']){

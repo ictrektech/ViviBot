@@ -71,7 +71,7 @@ export function linked({accounts,local,allowed,load,save,notify}) {
     if(command==='hosts')return hosts()
     if(command==='catalogue')return catalogue(data.id)
     const route=routes.get(data.engine)
-    if(!route||!['view','send','resume','pause','forget'].includes(command))throw Error('invalid')
+    if(!route||!['view','send','resume','pause','forget','openChat'].includes(command))throw Error('invalid')
     const view=route.request(command,{...data,engine:'Local'})
     return view&&{...view,engine:data.engine}
   }

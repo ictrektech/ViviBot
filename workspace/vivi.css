@@ -35,3 +35,26 @@ body:has(#workspace:not(:empty)){grid-template-columns:auto minmax(0,1fr)}
 #workspace .bot-directory input{margin-bottom:6px}
 #workspace .bot-directory p:empty{display:none}
 @media(max-width:650px){#workspace:has(.bot-directory) [data-slot=section-panel]{width:100%}}
+article.markdown{white-space:normal;min-width:0;overflow-wrap:anywhere;line-height:1.65}
+.markdown :is(p,ol,ul,pre,blockquote,table,h1,h2,h3,h4){margin:.65em 0}
+.markdown :is(p,ol,ul):first-child{margin-top:0}
+.markdown :is(p,ol,ul):last-child{margin-bottom:0}
+.markdown ol,.markdown ul{padding-inline-start:1.6em}
+.markdown li+li{margin-top:.3em}
+.markdown code{font: .91em/1.6 ui-monospace,monospace;background:var(--line);padding:2px 4px;border-radius:4px}
+.markdown pre,.markdown table{display:block;max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:9px}
+.markdown pre{padding:12px;background:var(--paper);white-space:pre}
+.markdown pre code{padding:0;background:none}
+.markdown th,.markdown td{padding:5px 10px;border:1px solid var(--line)}
+.markdown blockquote{border-inline-start:3px solid var(--blue);padding-inline-start:12px;color:var(--sub)}
+body.in-space:has(#workspace:not(:empty)){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;background:var(--paper)}
+body.in-space #workspace{position:fixed;inset:0 auto 0 0;width:auto;z-index:6;border:0}
+body.in-space #workspace:not(:has([data-slot=section-panel])),body.in-space #workspace [data-slot=strip],body.in-space .topbar .brand,body.in-space #connectors{display:none}
+body.in-space #workspace [data-slot=section-panel]{position:static;width:min(335px,96vw);height:100%;box-shadow:10px 0 32px #1326421a}
+body.in-space:has(#workspace) .topbar{float:right;padding:7px 8px 0 0}
+body.in-space:has(#workspace) .toolbar{padding:8px;gap:5px;flex-wrap:wrap}
+body.in-space:has(#workspace) .control select{max-width:min(48vw,260px)}
+body.in-space .return-answer{display:block;margin-top:10px;font-size:12px;color:var(--blue);padding:4px 0}
+body.in-space #welcome img{max-width:125px}
+.attachments:not(:empty):not([hidden]){display:flex;gap:6px;overflow:auto;padding:6px 10px}
+.attachments button{flex:none;max-width:230px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;border:1px solid var(--line);background:var(--surface);font-size:12px;padding:6px 10px}

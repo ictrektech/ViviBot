@@ -7,6 +7,7 @@ import {IconMessage,IconCloud,IconPlug,IconSettings,IconPlus,IconBolt} from '@/c
 import './vivi.css'
 
 const labels = {
+  remote:['Sign in to use an OpenBot cloud computer.','使用 OpenBot 云电脑时再登录授权。','使用 OpenBot 雲端電腦時再登入授權。','クラウド PC の利用時にログインしてください。','클라우드 PC를 사용하려면 로그인하세요.','Войдите для доступа к облачному ПК.','Connectez-vous pour utiliser le PC cloud.'],
   check:['Check status','查看状态','查看狀態','状態を確認','상태 확인','Проверить','Vérifier'],
   setup:['Connect OpenBot first','请先连接 OpenBot','請先連線 OpenBot','OpenBot に接続してください','OpenBot 연결 필요','Подключите OpenBot','Connectez OpenBot'],
   bot:['Select a bot first','请先指定 Bot','請先指定 Bot','Bot を選択','봇 선택 필요','Выберите бота','Sélectionnez un bot'],
@@ -17,6 +18,7 @@ const labels = {
   unreachable:['Unreachable','无法连接','無法連線','接続不可','연결 불가','Нет связи','Inaccessible'],
   failed:['Failed','启动失败','啟動失敗','失敗','실패','Ошибка','Échec'],
   unknown:['Status unavailable','无法读取状态','無法讀取狀態','状態不明','상태 알 수 없음','Неизвестно','État inconnu'],
+  sendBack:['Send to VAI Space','传递到空间','傳遞至空間','スペースに送る','공간으로 보내기','Передать в VAI Space','Transférer à VAI Space'],
   chats:['Chats','对话','對話','会話','채팅','Чаты','Discussions'],
   services:['Services','服务','服務','サービス','서비스','Сервисы','Services'],
   cloud:['Cloud PC','云电脑','雲端電腦','クラウドPC','클라우드 PC','Облако','PC cloud'],
@@ -33,6 +35,7 @@ const node = (id:string)=>document.getElementById(id) as HTMLSelectElement
 const sections = {chats:IconMessage,services:IconBolt,apps:IconPlug,cloud:IconCloud,devices:IconSettings}
 type View=keyof typeof sections
 const bridge = window.viviWorkspace
+const desktop=!!node('route')
 function Computer({say}){
   const [state,set]=React.useState('')
   return <><button disabled={state==='…'} onClick={async()=>{set('…');set(await bridge.computer())}}>{say('check')}</button>
@@ -50,24 +53,32 @@ function Directory({locale}){
 function Workspace(){
   const [view,select]=React.useState<View>('chats')
   const [query,search]=React.useState('')
-  const [expanded,expand]=React.useState(matchMedia('(min-width: 1020px)').matches)
+  const dock=document.body.classList.contains('in-space')?window.frameElement:null
+  const [expanded,expand]=React.useState(!dock&&matchMedia('(min-width: 1020px)').matches)
   const [,render]=React.useReducer(n=>n+1,0)
   React.useEffect(()=>{
     const watcher=new MutationObserver(render)
-    for(const id of ['engine','model','project','thread','connectorLabel','settings'])
+    for(const id of ['engine',...(desktop?['choice','route']:['model','project']),'thread','connectorLabel','settings'])
       watcher.observe(node(id),{childList:true,subtree:true,attributes:true,attributeFilter:['disabled']})
     document.addEventListener('change',render)
     window.addEventListener('vivi-chats',render)
     const wide=matchMedia('(min-width: 1020px)')
-    const resize=()=>expand(wide.matches)
+    const resize=()=>expand(!dock&&wide.matches)
+    const navigate=(event:Event)=>{
+      const key=(event as CustomEvent).detail
+      if(!Object.hasOwn(sections,key))return
+      select(key);expand(true)
+    }
+    dock?.addEventListener('vai:bot-section',navigate)
     wide.addEventListener('change',resize)
-    return ()=>{watcher.disconnect();document.removeEventListener('change',render);window.removeEventListener('vivi-chats',render);wide.removeEventListener('change',resize)}
+    return ()=>{dock?.removeEventListener('vai:bot-section',navigate);watcher.disconnect();document.removeEventListener('change',render);window.removeEventListener('vivi-chats',render);wide.removeEventListener('change',resize)}
   },[])
   const say=(key:keyof typeof labels)=>labels[key][bridge.locale()]
-  const engine=node('engine')
+  const engine=node(desktop?'route':'engine')
   const compact=()=>{if(innerWidth<1020)expand(false)}
   const choose=async(value:string,configure=false)=>{
     if(engine.disabled)return
+    if(desktop){compact();await bridge.choose(value,configure);return}
     compact()
     if(engine.value!==value){
       engine.value=value
@@ -93,12 +104,35 @@ function Workspace(){
             <span>{row.title}<small>{row.model}</small></span>
           </button>)}
         </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{engine.value} · {say('manage')}</button>)}
-        {view==='services'&&Array.from(engine.options).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
+        {view==='services'&&Array.from(engine.options).filter(o=>!o.hidden).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
         {view==='apps'&&<Directory locale={bridge.locale()}/>}
-        {view==='devices'&&<button onClick={()=>{compact();node('manage').click()}}>VOS · {say('devices')}</button>}
-        {view==='cloud'&&<><p>{say('auth')}</p><Computer say={say}/><button disabled={engine.disabled||node('settings').disabled} onClick={()=>{compact();bridge.configureExternal()}}>OpenBot · {say('manage')}</button></>}
+        {view==='devices'&&<button onClick={()=>{compact();desktop?bridge.devices():node('manage').click()}}>VOS · {say('devices')}</button>}
+        {view==='cloud'&&<>{desktop?<p>{say('remote')}</p>:<><p>{say('auth')}</p><Computer say={say}/></>}<button disabled={engine.disabled||node('settings').disabled} onClick={()=>{compact();bridge.configureExternal()}}>OpenBot · {say('manage')}</button></>}
       </div>
     </SectionPanel>}
   </SidebarProvider>
 }
 createRoot(document.getElementById('workspace')!).render(<Workspace/>)
+
+// Use OpenBot's streaming Markdown renderer. Keep external media and raw HTML
+// inert in the embedded VOS and Electron pages.
+import {Streamdown} from 'streamdown'
+const roots = new WeakMap<HTMLElement,ReturnType<typeof createRoot>>()
+const components={
+  strong:({children})=><strong>{children}</strong>,
+  em:({children})=><em>{children}</em>,
+  code:({children,className})=><code className={className}>{children}</code>,
+  img:({alt})=><span>{alt}</span>,
+  a:({children,href})=><span title={href}>{children}</span>,
+  pre:({children})=><pre>{children}</pre>,
+}
+window.viviMarkdown=(element:HTMLElement,text:string,live=false)=>{
+  let root=roots.get(element)
+  if(!root){root=createRoot(element);roots.set(element,root)}
+  element.classList.add('markdown')
+  root.render(<><Streamdown mode={live?'streaming':'static'} isAnimating={live} controls={false} skipHtml={true} rehypePlugins={[]} components={components}>{text}</Streamdown>
+    {!live&&text&&document.body.classList.contains('in-space')&&<button className="return-answer"
+      onClick={()=>window.frameElement?.dispatchEvent(new CustomEvent('vai:bot-answer',{detail:text}))}>
+      {labels.sendBack[bridge.locale()]}</button>}</>)
+}
+for(const el of document.querySelectorAll('article:not(.user):not(.markdown)'))window.viviMarkdown(el,el.textContent)

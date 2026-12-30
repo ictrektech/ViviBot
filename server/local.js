@@ -27,10 +27,12 @@ const localChat=(()=>{
   function bubble(text,mine=false){
     const item=document.createElement('article')
     if(mine)item.className='user'
-    item.textContent=text
+    if(!mine&&window.viviMarkdown)window.viviMarkdown(item,text)
+    else item.textContent=text
     $('welcome')?.remove()
     $('thread').append(item)
     $('thread').scrollTop=$('thread').scrollHeight
+    return item
   }
   async function chamber(a){
     const appId='com.ictrek.openchamber',pageId='openchamber'
@@ -80,6 +82,7 @@ const localChat=(()=>{
     }
     if(!base)throw Error('timeout')
     if(base.origin!==location.origin||!/^\/app\/com\.ictrek\.openchamber\/runtime\/[\w-]+$/.test(base.pathname)||base.search||base.hash)throw Error()
+    a.events=base.href.replace(/^http/,"ws")+"/api/global/event/ws"
     a.call=async(path,body)=>{
       if((await platform.getState()).user?.sub!==subject||live!==a||runtime()!==base.href)throw Error('401')
       return request(a,base.href+'/api/'+path,body)
@@ -110,7 +113,7 @@ const localChat=(()=>{
       await pause(500)
     }
   }
-  async function request(a,url,body){
+  async function request(a,url,body,progress){
     const headers=a.agent?{}:{Authorization:'Bearer '+a.token}
     if(body)headers['Content-Type']='application/json'
     const r=await fetch(url,{headers,method:body?(a.agent&&url.endsWith('/config/settings')?'PUT':'POST'):'GET',body:body&&JSON.stringify(body),
@@ -118,6 +121,33 @@ const localChat=(()=>{
       signal:AbortSignal.any([a.controller.signal,AbortSignal.timeout(body?120000:30000)])})
     if(!r.ok||live!==a)throw Error(String(r.status))
     if(r.status===204)return
+    if(progress&&r.headers.get('content-type')?.includes('text/event-stream')){
+      let pending='',reply='',finished=false
+      const reader=r.body.pipeThrough(new TextDecoderStream()).getReader()
+      try{
+        while(true){
+          const {value,done}=await reader.read()
+          if(live!==a)throw Error('closed')
+          pending+=value||''
+          const frames=pending.split(/\r?\n\r?\n/)
+          pending=done?'':frames.pop()
+          for(const frame of frames){
+            const data=frame.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n')
+            if(!data)continue
+            if(data.trim()==='[DONE]')return reply
+            const chunk=JSON.parse(data)
+            if(chunk.error)throw Error('stream')
+            const choice=chunk.choices?.[0]
+            if(typeof choice?.delta?.content==='string'){
+              reply+=choice.delta.content
+              progress(reply)
+            }
+            if(choice?.finish_reason)finished=true
+          }
+          if(done){if(finished)return reply;throw Error('interrupted')}
+        }
+      }finally{await reader.cancel().catch(()=>{})}
+    }
     const result=await r.json()
     return result.data??result
   }
@@ -139,7 +169,7 @@ const localChat=(()=>{
       if(a.agent)await chamber(a)
       else{
         a.token=token
-        a.call=(path,body)=>request(a,'/api/com.ictrek.v-scheduler/'+path,body)
+        a.call=(path,body,progress)=>request(a,'/api/com.ictrek.v-scheduler/'+path,body,progress)
         const {models}=await a.call('api/v1/models')
         a.models=models.filter(m=>m.qualified&&!/ocr/i.test(m.qualified)&&!m.endpoints?.includes('ocr')&&m.kind==='chat'&&m.endpoints?.includes('chat_completions'))
       }
@@ -175,10 +205,11 @@ const localChat=(()=>{
         e.message==='empty'?t('No chat models available','暂无可用对话模型'):name+t(' unavailable. Check installation and VOS permissions, then reconnect.',' 无法连接，请检查安装和 VOS 授权后重新连接。')
     }
   }
-  async function run(a,m,text){
+  async function run(a,m,text,progress,files){
     if(!a.agent){
       const messages=[...a.messages.slice(-10),{role:'user',content:text}]
-      const result=await a.call('v1/chat/completions',{model:m.qualified,messages,stream:false,max_tokens:2048})
+      const result=await a.call('v1/chat/completions',{model:m.qualified,messages,stream:true,max_tokens:2048},progress)
+      if(typeof result==='string')return result
       return result.choices[0].message.content
     }
     if(!a.session){
@@ -191,29 +222,65 @@ const localChat=(()=>{
     if(check.model?.id!==m.modelID||check.model?.providerID!==m.providerID)throw Error()
     const history=()=>a.call(path+'/message?limit=200&order=desc')
     const old=new Set((await history()).map(x=>x.id))
-    await a.call(path+'/prompt',{text})
-    for(let i=0;i<150&&live===a;i++){
-      await pause(1200)
-      const rows=await history()
-      const start=rows.findIndex(x=>x.type==='user'&&!old.has(x.id)&&x.text===text)
-      if(start<0)continue
-      const turn=rows.slice(0,start).reverse()
-      if(turn.some(x=>x.type==='user'))throw Error()
-      if(turn.some(x=>x.type==='idle'))return turn.filter(x=>x.type==='assistant').flatMap(x=>x.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
-    }
-    throw Error()
+    // The socket delivers partial text. History remains authoritative on
+    // disconnect, tool use and completion. Submit the prompt exactly once.
+    let socket,partial='',submitted=false
+    const stop=()=>socket?.close()
+    try{
+      try{
+        socket=new WebSocket(a.events)
+        a.controller.signal.addEventListener('abort',stop,{once:true})
+        socket.onmessage=({data})=>{
+          if(!submitted||live!==a)return
+          let frame
+          try{frame=JSON.parse(data)}catch{return}
+          const msg=frame.payload?.payload??frame.payload??frame
+          const info=msg.data??msg.properties
+          if(info?.sessionID!==a.session||typeof info.delta!=='string')return
+          if(msg.type!=='session.text.delta'&&!(msg.type==='message.part.delta'&&info.field==='text'&&info.partID?.includes(':text:')))return
+          if(old.has(info.assistantMessageID??info.messageID))return
+          partial+=info.delta
+          progress(partial)
+        }
+        await Promise.race([new Promise(resolve=>{socket.onopen=socket.onerror=resolve}),pause(1200)])
+      }catch{/* Older hosts expose only session history. */}
+      submitted=true
+      await a.call(path+'/prompt',{text,...(files?.length?{files}:{})})
+      for(let i=0;i<240&&live===a;i++){
+        await pause(i<6?350:800)
+        const rows=await history()
+        const start=rows.findIndex(x=>x.type==='user'&&!old.has(x.id)&&x.text===text)
+        if(start<0)continue
+        const turn=rows.slice(0,start).reverse()
+        if(turn.some(x=>x.type==='user'))throw Error()
+        const reply=turn.filter(x=>x.type==='assistant').flatMap(x=>x.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
+        if(turn.some(x=>x.type==='idle'))return reply
+        if(reply&&reply.length>partial.length&&socket?.readyState!==1)progress(reply)
+      }
+      throw Error()
+    }finally{submitted=false;stop();a.controller.signal.removeEventListener('abort',stop)}
   }
-  async function send(text){
+  async function send(text,files){
     const a=live
-    if(!a||!$('model').value)return
+    if(!a||!$('model').value||(!a.agent&&files?.length))return
     const model=a.models[Number($('model').value)]
     const fields=['engine','settings','reload','project','model']
     fields.forEach(k=>$(k).disabled=true)
     bubble(text,true)
     $('message').value=''
     $('status').textContent=a.agent?t('Working… Review any tool requests in OpenChamber.','处理中，如需工具授权请到 OpenChamber 确认。'):t('Working…','处理中…')
+    let answer
+    const update=(value,streaming=true)=>{
+      if(live!==a||!value)return
+      const thread=$('thread')
+      const follow=thread.scrollHeight-thread.scrollTop-thread.clientHeight<64
+      answer??=bubble('')
+      if(window.viviMarkdown)window.viviMarkdown(answer,value,streaming)
+      else answer.textContent=value
+      if(follow)requestAnimationFrame(()=>{if(live===a)thread.scrollTop=thread.scrollHeight})
+    }
     try{
-      const reply=await run(a,model,text)
+      const reply=await run(a,model,text,update,files)
       if(typeof reply!=='string'||!reply.trim())throw Error()
       if(live!==a)return
       a.messages.push({role:'user',content:text},{role:'assistant',content:reply})
@@ -224,9 +291,10 @@ const localChat=(()=>{
         a.chats.unshift(a.current)
         a.chats.length=Math.min(40,a.chats.length)
       }
-      bubble(reply)
+      update(reply,false)
       $('status').textContent=''
       $('send').disabled=false
+      return true
     }catch{
       if(live!==a)return
       if(!$('message').value)$('message').value=text
