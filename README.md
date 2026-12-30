@@ -11,3 +11,5 @@ Use sync.py DESTINATION to copy the shared desktop adapter into a host, then syn
 On iPhone, iPhone Duo and iPad, tap a suggestion to edit it before sending. In VOS connection settings, open Console to check linked devices. This opens the web directory. Native registration and presence require the proposed Console API in ictrek-monorepo issue 13.
 
 Desktop users can choose OpenBot even without Console or a NAS. Create an organization key in OpenBot Settings → API keys, enter the origin, organization ID and key, then load conversations. Select a conversation and save. This reads names and IDs for the picker. It does not import chat history or send a draft automatically. Changing services never forwards a failed request.
+
+Tap **Offline demo** beside the suggested prompts to preview a plan, email draft or notes without connecting an account. These examples remain local.

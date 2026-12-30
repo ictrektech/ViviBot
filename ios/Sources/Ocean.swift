@@ -61,6 +61,7 @@ extension Endpoint {
 }
 
 struct Welcome: View {
+    @State private var demo = false
     let height: CGFloat
     var compact: Bool { height < 505 }
     let engine: Endpoint
@@ -86,7 +87,14 @@ struct Welcome: View {
     }
     private var ideas: some View {
         VStack(alignment:.leading,spacing:compact ? 6 : 12) {
-            Text(t("Try a prompt","试试这样问")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.leading,12)
+            HStack {
+                Text(t("Try a prompt","试试这样问")).foregroundStyle(.secondary)
+                Spacer()
+                Button { demo=true } label: {
+                    Label(t("Offline demo","离线演示"),systemImage:"play.circle")
+                }
+            }.font(.subheadline.weight(.semibold)).padding(.horizontal,12)
+                .sheet(isPresented:$demo) { OfflineDemo() }
             suggestion("calendar",t("Plan my week","安排本周计划"),t("Help me plan this week. Ask about my priorities first.","帮我安排这周的工作，先问我有哪些优先事项。"))
             suggestion("envelope",t("Draft an email","起草一封邮件"),t("Help me draft a follow-up email after a meeting.","帮我起草一封会后跟进邮件。"))
             suggestion("text.alignleft",t("Summarize notes","整理笔记"),t("Summarize these notes and list the next steps: ","请概括下面的笔记，列出下一步要做的事："))
@@ -111,6 +119,35 @@ struct Welcome: View {
                 }.padding(.top,max(8,(height - 340)*0.42))
             }
             VStack(spacing:compact ? 12 : 36) { intro; ideas }.padding(.top,max(0,(height - 550)*0.32))
+        }
+    }
+}
+
+struct OfflineDemo: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected = 0
+    private let examples = [
+        (t("Plan","计划"),t("Help me prepare for Friday’s design review.","帮我准备周五的设计评审。"),t("Monday · Confirm the agenda.\nWednesday · Share the prototype.\nThursday · Collect feedback and rehearse.\nFriday · Record decisions and owners.","周一 · 确认评审议题。\n周三 · 发出原型，邀请同事试用。\n周四 · 整理反馈，预演一遍。\n周五 · 记录决定和负责人。")),
+        (t("Email","邮件"),t("Draft a short invitation for the review.","帮我写一封简短的评审邀请。"),t("Subject: Design review on Friday\n\nHi team,\nPlease try the prototype before Friday and bring one suggestion. We’ll decide which changes to make in the next iteration. Thanks!","主题：周五设计评审邀请\n\n大家好，\n请在周五评审前体验一下原型，带上一条改进建议。我们会在会上确定下一轮修改内容。谢谢！")),
+        (t("Notes","笔记"),t("Summarize: Maya will fix the icons by Tuesday. Sam will test the update Thursday.","整理笔记：小林周二前改好图标，小陈周四测试新版。"),t("Two action items\n• Maya · Update icons by Tuesday.\n• Sam · Test the build on Thursday.","两项待办\n• 小林 · 周二前更新图标。\n• 小陈 · 周四测试新版。"))
+    ]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing:24) {
+                    Text(t("Local examples only. Nothing is sent or saved.","仅展示本地示例，不会发送或保存任何内容。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Picker(t("Example","示例"),selection:$selected) {
+                        ForEach(examples.indices,id:\.self) { i in Text(examples[i].0).tag(i) }
+                    }.pickerStyle(.segmented)
+                    Text(examples[selected].1).padding().background(.blue,in:RoundedRectangle(cornerRadius:20))
+                        .foregroundStyle(.white).frame(maxWidth:.infinity,alignment:.trailing)
+                    Text(examples[selected].2).lineSpacing(5).padding().seaGlass(22)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }.frame(maxWidth:640).padding().frame(maxWidth:.infinity)
+            }.background(Ocean()).navigationTitle(t("Offline demo","离线演示"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.confirmationAction) { Button(t("Done","完成")) { dismiss() } } }
         }
     }
 }
