@@ -2,9 +2,9 @@
 
 [中文使用说明](ictrek.app/src/README.zh-CN.md) · [English guide](ictrek.app/src/README.en.md) · [VOS API](server/guide.html)
 
-On iOS, open VOS → Settings → Load models with saved session to change the model on the same NAS. If your session expired, sign in again. Changing the address clears the password and the model list.
+On iOS, open VOS → Settings → Load models with saved session to change the model on the same NAS. If your session expired, sign in again. Changing the address clears the password and the model list. On V-Scheduler QUEUE_TIMEOUT, the task did not run. Retry manually. The app restores your message if the composer is empty.
 
-在 iOS 打开 VOS → 设置 → 使用已保存的登录加载模型，即可在同一台 NAS 上切换模型。会话过期后请重新登录。修改主机地址会清空待提交的密码和模型列表。
+在 iOS 打开 VOS → 设置 → 使用已保存的登录加载模型，即可在同一台 NAS 上切换模型。会话过期后请重新登录。修改主机地址会清空待提交的密码和模型列表。V-Scheduler 报告 QUEUE_TIMEOUT 时任务尚未执行，输入框为空时会恢复原文，请手动重试。
 
 On iOS select Token Mesh → Settings → sign in with Console or import an API key → Load chat models → Save. Direct credentials use device-only Keychain storage. To reuse a NAS connection, select VOS and enter the HTTPS origin and the paired device token. OpenBot uses its own service credentials. OpenCode is a separate free Q&A option when VOS is unavailable.
 

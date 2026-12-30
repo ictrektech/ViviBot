@@ -37,8 +37,14 @@ struct Mascot: View {
                 try Task.checkCancellation()
                 previous=id
                 lines.append(Line(mine:false,text:reply))
+            } catch Failure.queueTimeout {
+                if draft.isEmpty, lines.last?.mine==true, lines.last?.text==text {
+                    lines.removeLast()
+                    draft=text
+                }
+                notice=t("V-Scheduler timed out in the queue. Nothing ran. Send again when resources are available.","V-Scheduler 排队超时，任务尚未执行。请在资源可用后重新发送。")
             } catch Failure.http(let status) where status==429 {
-                notice=t("Usage limit reached. No other model was used.","已达到用量限制，没有切换到其他模型。")
+                notice=t("Service busy or usage limit reached. No other model was used.","服务繁忙或已达到用量限制，没有切换到其他模型。")
             } catch Failure.http(let status) where [401,403].contains(status) {
                 notice=t("Check the connection credentials.","请检查连接凭据和授权。")
             } catch Failure.unavailable {
@@ -307,6 +313,12 @@ private struct VOSLogin:View {
                 if rows[value.target]==nil {value.target=rows.keys.sorted().first ?? ""}
                 ready=true
             } catch Failure.unavailable {notice=t("No accessible services. Check ViviBot links and V-Scheduler on your NAS.","没有可用服务，请检查 NAS 上的 ViviBot 连接和 V-Scheduler 权限。")}
+            catch let error as URLError where [.serverCertificateUntrusted,.serverCertificateHasUnknownRoot,.serverCertificateHasBadDate,.serverCertificateNotYetValid].contains(error.code) {
+                notice=t("The NAS certificate could not be verified. Use a matching HTTPS address and ask your administrator to verify the certificate on this device.","无法验证 NAS 证书。请使用与证书匹配的 HTTPS 地址，并联系管理员核实此设备上的证书信任。")
+            }
+            catch Failure.http(let status) where [401,403].contains(status) {
+                notice=t("Sign in again and check VOS app permissions.","请重新登录并检查 VOS 应用权限。")
+            }
             catch {notice=t("Check your HTTPS address, trusted certificate and sign-in details.","请检查 HTTPS 地址、证书信任和登录信息。")}
         }
     }

@@ -67,7 +67,7 @@ struct Connection: Codable {
     }
 }
 
-enum Failure: Error { case invalid, storage, http(Int), unavailable, expired, unknown }
+enum Failure: Error { case invalid, storage, queueTimeout, http(Int), unavailable, expired, unknown }
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
@@ -94,6 +94,17 @@ struct Client {
         }
         let (bytes,response)=try await Self.session.bytes(for:request)
         guard let http=response as? HTTPURLResponse else {throw Failure.unknown}
+        if engine == .vos, path == Self.scheduler+"v1/chat/completions", http.statusCode == 429 {
+            var detail=Data()
+            for try await byte in bytes {
+                if detail.count >= 16384 {break}
+                detail.append(byte)
+            }
+            if let json=try? JSONSerialization.jsonObject(with:detail) as? Object,
+               ((json["error"] as? Object)?["code"] as? String ?? json["code"] as? String) == "QUEUE_TIMEOUT" {
+                throw Failure.queueTimeout
+            }
+        }
         guard (200..<300).contains(http.statusCode) else {throw Failure.http(http.statusCode)}
         var data=Data()
         for try await byte in bytes {
