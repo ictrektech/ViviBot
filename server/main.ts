@@ -5,7 +5,7 @@ process.umask(0o077)
 const prefix='/app/com.ictrek.vivibot/'
 const origins=(process.env.VIVIBOT_ORIGINS||'https://api.open.bot').split(',').map(s=>s.trim()).filter(s=>s.startsWith('https://'))
 const service=hub(process.env.VIVIBOT_DATABASE||'/data/vivibot.sqlite',origins)
-const files=new Map(['index.html','guide.html','vos.js','auth.js','chat.css','mascot.png'].map(name=>[
+const files=new Map(['index.html','guide.html','vos.js','local.js','auth.js','chat.css','mascot.png'].map(name=>[
   name,readFileSync(new URL((['chat.css','mascot.png'].includes(name)?'../desktop/':'./')+name,import.meta.url))
 ]))
 async function identity(value:string) {

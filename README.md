@@ -17,3 +17,11 @@ Tap **Offline demo** beside the suggested prompts to preview a plan, email draft
 Open Settings → Console to list your account's devices (iOS read-only during setup). Desktop registration is optional. Under OpenBot, refresh personal services to read connection and revocation status for the current organization. The Bot still needs its own permissions. No mailbox credentials are exported. On VOS, save OpenBot first. GET /app/com.ictrek.vivibot/api/services requires the VOS user bearer, no parameters, and returns {items:[{appId,revoked}]}. Paired tokens cannot access it. In Devices, enable or remove registration through the VOS proxy. Missing Console endpoints do not disable direct connections.
 
 设置 → Console 可查看同账号设备。iOS 在设置期间只读，桌面按需登记。OpenBot 设置可刷新本人在组织内的服务和撤销状态，使用时仍由 OpenBot 检查权限。VOS 先保存连接，再刷新。设备管理可经平台代理登记或移除本服务，独立配对不受影响。
+
+## VOS · OpenChamber / V-Scheduler
+
+在 VOS 应用抽屉打开 ViviBot。默认选择 OpenChamber，按 VOS 提示授权，选择项目和模型。没有项目时可确认创建 ViviBot 工作区。发送后在 OpenChamber 同名会话查看工具请求并审批。只想问答时切换到 V-Scheduler，选择有权使用的对话模型。切换项目、模型或重新连接会重置页面对话。模型可能收费，服务不可用时不会自动转发。
+
+Open ViviBot in the VOS App Drawer. Authorize OpenChamber (default), then select a project and model. If needed, confirm creation of a ViviBot workspace. Review tool requests in the corresponding OpenChamber session. For chat only, choose V-Scheduler and an authorized chat model. Changing project or model or reconnecting resets the visible chat. Models may incur charges. Failures never trigger automatic forwarding.
+
+These page-only routes require the current VOS identity. The paired-device API is unchanged. See [Guide and API](server/guide.html).

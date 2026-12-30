@@ -1,0 +1,193 @@
+'use strict'
+// Local routes use the signed-in VOS page only. Paired devices never receive VOS credentials.
+const localChat=(()=>{
+  let live
+  const active=name=>['V-Scheduler','OpenChamber'].includes(name)
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+  function close(){
+    const old=live
+    live=null
+    old?.controller.abort()
+    old?.detach?.()
+    old?.frame?.remove()
+    $('local').hidden=true
+    $('settings').disabled=false
+    $('settings').ariaLabel=t('Settings','设置')
+    $('status').textContent=''
+  }
+  function change(){
+    live.messages=[]
+    live.session=null
+    $('thread').replaceChildren()
+    $('send').disabled=!$('model').value
+    $('status').textContent=live.agent?t('OpenChamber tools and permissions apply.','使用 OpenChamber 的工具和权限。'):t('Chat only · V-Scheduler','仅对话 · V-Scheduler')
+  }
+  function bubble(text,mine=false){
+    const item=document.createElement('article')
+    if(mine)item.className='user'
+    item.textContent=text
+    $('thread').append(item)
+    $('thread').scrollTop=$('thread').scrollHeight
+  }
+  async function chamber(a){
+    const appId='com.ictrek.openchamber',pageId='openchamber'
+    let host=window
+    while(!host.vosPlatform?.apps&&host!==host.parent)host=host.parent
+    const platform=host.vosPlatform
+    const subject=(await platform.getState()).user?.sub
+    if(!subject)throw Error('401')
+    const apps=platform.apps
+    const page=(await apps.list()).find(app=>app.appId===appId)?.pages.find(p=>p.pageId===pageId)
+    const entry=new URL(page.iframeSrc,location.origin)
+    if(entry.origin!==location.origin||entry.pathname!=='/app/'+appId+'/'||live!==a)throw Error()
+    const frame=a.frame=document.createElement('iframe')
+    frame.hidden=true
+    frame.src=entry.href
+    document.body.append(frame)
+    a.detach=apps.attachIframe(frame,{appId,pageId})
+    if(!['attached','already-attached'].includes(a.detach?.status))throw Error()
+    const runtime=()=>frame.contentWindow?.__OPENCHAMBER_API_BASE_URL__
+    for(let i=0;i<240&&live===a&&!runtime();i++)await pause(250)
+    // An existing cookie may belong to the previous VOS account until the bridge finishes.
+    const ready=frame.contentWindow?.openchamberVosReady
+    if(!ready)throw Error()
+    await Promise.race([ready,pause(60000).then(()=>{throw Error()})])
+    const base=new URL(runtime())
+    if(base.origin!==location.origin||!/^\/app\/com\.ictrek\.openchamber\/runtime\/[\w-]+$/.test(base.pathname)||base.search||base.hash)throw Error()
+    a.call=async(path,body)=>{
+      if((await platform.getState()).user?.sub!==subject||live!==a||runtime()!==base.href)throw Error('401')
+      return request(a,base.href+'/api/'+path,body)
+    }
+    a.call('plugin').catch(()=>{})
+    const settings=await a.call('config/settings')
+    a.projects=(settings.projects||[]).filter(p=>p.id&&p.path)
+    if(!a.projects.length){
+      if(live!==a||!confirm(t('Create a ViviBot workspace in OpenChamber?', '在 OpenChamber 创建 ViviBot 工作区？')))throw Error('project')
+      const {home}=await a.call('fs/home')
+      if(typeof home!=='string'||!home.startsWith('/')||home.includes('..'))throw Error('project')
+      const path=home.replace(/\/$/,'')+'/workspace/ViviBot'
+      const dir=await a.call('fs/mkdir',{path})
+      if(!dir.success||dir.path!==path)throw Error('project')
+      const latest=await a.call('config/settings')
+      if(!latest.projects?.some(p=>p.path===path)){
+        const id='path_'+btoa(String.fromCharCode(...new TextEncoder().encode(path))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+        const entry={id,path,label:'ViviBot',addedAt:Date.now(),lastOpenedAt:Date.now()}
+        await a.call('config/settings',{projects:[...(latest.projects||[]),entry],projectAdditions:{[id]:latest.projectMembershipRevision||0}})
+      }
+      a.projects=(await a.call('config/settings')).projects?.filter(p=>p.path===path)
+      if(!a.projects?.length)throw Error('project')
+    }
+    for(let i=0;i<12&&live===a;i++){
+      const rows=await a.call('model?types=chat')
+      a.models=rows.filter(m=>m.enabled!==false&&m.status!=='deprecated'&&m.providerID&&m.modelID)
+      if(a.models.length)break
+      await pause(500)
+    }
+  }
+  async function request(a,url,body){
+    const headers=a.agent?{}:{Authorization:'Bearer '+a.token}
+    if(body)headers['Content-Type']='application/json'
+    const r=await fetch(url,{headers,method:body?(a.agent&&url.endsWith('/config/settings')?'PUT':'POST'):'GET',body:body&&JSON.stringify(body),
+      credentials:a.agent?'same-origin':'omit',redirect:'error',cache:'no-store',
+      signal:AbortSignal.any([a.controller.signal,AbortSignal.timeout(body?120000:30000)])})
+    if(!r.ok||live!==a)throw Error(String(r.status))
+    if(r.status===204)return
+    const result=await r.json()
+    return result.data??result
+  }
+  async function connect(name,token){
+    close()
+    $('thread').replaceChildren()
+    const a=live={agent:name==='OpenChamber',controller:new AbortController(),messages:[]}
+    $('send').disabled=true
+    $('settings').ariaLabel=$('reload').ariaLabel=t('Reconnect and start a new chat','重新连接并开始新对话')
+    $('status').textContent=t('Connecting… Check VOS authorization.','连接中，请留意 VOS 授权提示。')
+    $('model').replaceChildren()
+    $('project').replaceChildren()
+    try{
+      if(!token||token.startsWith('vb_'))throw Error('401')
+      if(a.agent)await chamber(a)
+      else{
+        a.token=token
+        a.call=(path,body)=>request(a,'/api/com.ictrek.v-scheduler/'+path,body)
+        const {models}=await a.call('api/v1/models')
+        a.models=models.filter(m=>m.qualified&&!/ocr/i.test(m.qualified)&&!m.endpoints?.includes('ocr')&&m.kind==='chat'&&m.endpoints?.includes('chat_completions'))
+      }
+      if(live!==a)return
+      if(!a.models.length)throw Error('empty')
+      $('project').hidden=!a.agent
+      for(const p of a.projects||[])$('project').add(new Option(p.label||p.path,p.id))
+      $('model').add(new Option(t('Choose model','选择模型'),''))
+      a.models.forEach((m,i)=>$('model').add(new Option(a.agent?m.providerID+' / '+m.modelID:m.qualified,String(i))))
+      $('local').hidden=false
+      change()
+    }catch(e){
+      if(live!==a)return
+      close()
+      $('status').textContent=e.message==='project'?t('Create a project in OpenChamber, then reconnect.','请先在 OpenChamber 创建项目，再重新连接。'):
+        e.message==='empty'?t('No chat models available','暂无可用对话模型'):name+t(' unavailable. Check installation and VOS permissions, then reconnect.',' 无法连接，请检查安装和 VOS 授权后重新连接。')
+    }
+  }
+  async function run(a,m,text){
+    if(!a.agent){
+      const messages=[...a.messages.slice(-10),{role:'user',content:text}]
+      const result=await a.call('v1/chat/completions',{model:m.qualified,messages,stream:false,max_tokens:2048})
+      return result.choices[0].message.content
+    }
+    if(!a.session){
+      const created=await a.call('openchamber/sessions',{projectId:$('project').value,title:'ViviBot · '+text.slice(0,64),providerID:m.providerID,modelID:m.modelID})
+      if(!/^ses_[\w-]+$/.test(created.sessionId))throw Error()
+      a.session=created.sessionId
+    }
+    const path='session/'+a.session
+    const check=await a.call(path)
+    if(check.model?.id!==m.modelID||check.model?.providerID!==m.providerID)throw Error()
+    const history=()=>a.call(path+'/message?limit=200&order=desc')
+    const old=new Set((await history()).map(x=>x.id))
+    await a.call(path+'/prompt',{text})
+    for(let i=0;i<150&&live===a;i++){
+      await pause(1200)
+      const rows=await history()
+      const start=rows.findIndex(x=>x.type==='user'&&!old.has(x.id)&&x.text===text)
+      if(start<0)continue
+      const turn=rows.slice(0,start).reverse()
+      if(turn.some(x=>x.type==='user'))throw Error()
+      if(turn.some(x=>x.type==='idle'))return turn.filter(x=>x.type==='assistant').flatMap(x=>x.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
+    }
+    throw Error()
+  }
+  async function send(text){
+    const a=live
+    if(!a||!$('model').value)return
+    const model=a.models[Number($('model').value)]
+    const fields=['engine','settings','reload','project','model']
+    fields.forEach(k=>$(k).disabled=true)
+    bubble(text,true)
+    $('message').value=''
+    $('status').textContent=a.agent?t('Working… Review any tool requests in OpenChamber.','处理中，如需工具授权请到 OpenChamber 确认。'):t('Working…','处理中…')
+    try{
+      const reply=await run(a,model,text)
+      if(typeof reply!=='string'||!reply.trim())throw Error()
+      if(live!==a)return
+      a.messages.push({role:'user',content:text},{role:'assistant',content:reply})
+      bubble(reply)
+      $('status').textContent=''
+      $('send').disabled=false
+    }catch{
+      if(live!==a)return
+      if(!$('message').value)$('message').value=text
+      $('status').textContent=a.agent?t('Check the task in OpenChamber before reconnecting.','请先在 OpenChamber 查看任务，再重新连接。'):t('Check the selected model and permissions.','请检查所选模型及权限。')
+      $('send').disabled=a.agent
+    }finally{if(live===a)fields.forEach(k=>$(k).disabled=false)}
+  }
+  addEventListener('DOMContentLoaded',()=>{
+    for(const id of ['project','model']){
+      $(id).style.maxWidth='42vw'
+      $(id).ariaLabel=id==='model'?t('Model','模型'):t('Project','项目')
+      $(id).onchange=change
+    }
+    $('reload').onclick=()=>refresh().catch(report)
+    window.vos_platform?.broadcast?.on?.('user-change',()=>{close();location.reload()})
+  })
+  return {active,close,connect,send}
+})()

@@ -42,7 +42,47 @@ const {randomUUID}=require('node:crypto')
   await page.addInitScript(()=>{window.vos_platform={api:{v1000:{oauth2:{
    authorize:async({state})=>({state,code:'test'}),token:async()=>({access_token:'one'})
   }}}}})
+  await page.addInitScript(()=>{
+    window.vosPlatform={getState:async()=>({user:{sub:'one'}}),apps:{
+      list:async()=>[{appId:'com.ictrek.openchamber',pages:[{pageId:'openchamber',iframeSrc:'/app/com.ictrek.openchamber/'}]}],
+      attachIframe:()=>Object.assign(()=>{},{status:'attached'})
+    }}
+  })
+  let started=false
+  await page.route('**/app/com.ictrek.openchamber/**',async route=>{
+    const req=route.request(),url=req.url()
+    assert.ok(!req.headers().authorization)
+    if(url.endsWith('openchamber/'))return route.fulfill({contentType:'text/html',body:'<script>window.openchamberVosReady=Promise.resolve();window.__OPENCHAMBER_API_BASE_URL__=location.origin+"/app/com.ictrek.openchamber/runtime/one"</script>'})
+    const data={
+     'plugin':[], 'config/settings':{projects:[{id:'p',path:'/workspace'}]},
+     'model?types=chat':[{providerID:'local',modelID:'example'}],
+     'openchamber/sessions':{sessionId:'ses_one'},'session/ses_one':{model:{id:'example',providerID:'local'}},
+     'session/ses_one/message?limit=200&order=desc':started?[{type:'idle'},{type:'assistant',content:[{type:'text',text:'Agent OK'}]},{type:'user',text:'hello',id:'u'}]:[],
+     'session/ses_one/prompt':{}
+    }
+    if(url.endsWith('/prompt'))started=true
+    if(url.endsWith('/sessions'))assert.equal(req.postDataJSON().projectId,'p')
+    return route.fulfill({json:{data:data[url.split('/api/')[1]]}})
+  })
+  await page.route('**/api/com.ictrek.v-scheduler/**',async route=>{
+    const req=route.request()
+    assert.equal(req.headers().authorization,'Bearer one')
+    if(req.url().endsWith('/models'))return route.fulfill({json:{models:['org/chat','org/ocr'].map(qualified=>({qualified,kind:'chat',endpoints:['chat_completions']}))}})
+    assert.equal(req.postDataJSON().model,'org/chat')
+    assert.equal(req.postDataJSON().messages.length,1)
+    return route.fulfill({json:{choices:[{message:{content:'Scheduler OK'}}]}})
+  })
   await page.goto(root)
+  for(const [name,reply] of [['OpenChamber','Agent OK'],['V-Scheduler','Scheduler OK']]){
+    if(name==='V-Scheduler')await page.selectOption('#engine',name)
+    await page.selectOption('#model','0')
+    assert.equal(await page.locator('#model option').count(),2)
+    await page.fill('#message','hello')
+    await page.click('#send')
+    await page.getByText(reply).waitFor()
+  }
+  console.log('PASS OpenChamber project + prompt, Scheduler qualified model + isolated history')
+  await page.selectOption('#engine','OpenBot')
   await page.getByText('请在右上角设置连接').waitFor()
   for(const engine of ['OpenBot']){
     await page.fill('#message','draft')

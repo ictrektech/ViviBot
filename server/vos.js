@@ -17,6 +17,7 @@ function report(e){
 function action(id,fn){$(id).onclick=()=>Promise.resolve().then(fn).catch(report)}
 async function refresh(){
   const n=++seq, engine=$('engine').value
+  if(localChat.active(engine))return localChat.connect(engine,token)
   const [status,{tasks}]=await Promise.all([api('status'),api('tasks')])
   if(n!==seq)return
   current=status
@@ -43,6 +44,7 @@ async function refresh(){
 }
 let selected=$('engine').value
 $('engine').onchange=()=>{
+  localChat.close()
   drafts.set(selected,$('message').value)
   selected=$('engine').value
   $('message').value=drafts.get(selected)||''
@@ -55,6 +57,7 @@ $('composer').onsubmit=async e=>{
   const text=$('message').value.trim(),device=selected
   if(!text||$('send').disabled)return
   $('send').disabled=true
+  if(localChat.active(device))return localChat.send(text)
   try{
     await api('tasks','POST',{text,device,requestId:crypto.getRandomValues(new Uint32Array(5)).join('-')})
     if(device===selected&&$('message').value.trim()===text)$('message').value=''
@@ -66,6 +69,7 @@ $('message').onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('composer').requestSubmit()}
 }
 action('settings',()=>{
+  if(localChat.active(selected))return refresh()
   if(!current)return
   const config=current.links.find(row=>row.engine===selected)
   $('services').hidden=selected!=='OpenBot'
@@ -146,7 +150,8 @@ $('cancel').textContent=t('Cancel','取消')
 $('message').placeholder=t('Message','发送消息')
 $('send').ariaLabel=t('Send','发送')
 $('send').disabled=true
-authorizeViviBot().then(value=>{token=value;return refresh()}).catch(report)
+$('engine').disabled=true
+authorizeViviBot().then(value=>{token=value;$('engine').disabled=false;return refresh()}).catch(report)
 
 $('models').textContent=t('Load models','加载模型')
 $('createKey').textContent=t('Sign in with Console and create a Token Mesh key','使用 Console 登录并创建 Token Mesh 密钥')
