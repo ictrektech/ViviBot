@@ -82,6 +82,7 @@ struct Client {
     let engine: Endpoint
     let config: Connection
     static let session = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
+    var transport:URLSession = Client.session
     func call(_ path:String,_ body:Object? = nil, publicRequest:Bool = false) async throws -> Object {
         try config.check(engine)
         guard let url = URL(string:config.origin+path) else {throw Failure.invalid}
@@ -92,7 +93,7 @@ struct Client {
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
             request.httpBody=try JSONSerialization.data(withJSONObject:body)
         }
-        let (bytes,response)=try await Self.session.bytes(for:request)
+        let (bytes,response)=try await transport.bytes(for:request)
         guard let http=response as? HTTPURLResponse else {throw Failure.unknown}
         if engine == .vos, path == Self.scheduler+"v1/chat/completions", http.statusCode == 429 {
             var detail=Data()
@@ -227,5 +228,35 @@ extension Client {
         }
         guard !choices.isEmpty else {throw Failure.unavailable}
         return choices
+    }
+}
+
+// CopilotKit/OpenBot v2, upstream/openbot/api/openapi/{computers,conversations}.yaml.
+// Status is scoped to this caller and Bot. Never enumerate other people's seats or wake a machine.
+extension Client {
+    enum ComputerState:String { case absent, starting, ready, unreachable, failed, unknown }
+
+    func computerState() async throws -> ComputerState {
+        guard engine == .openBot, !config.botId.isEmpty else {throw Failure.invalid}
+        let response=try await call("/api/v2/organizations/"+config.org+"/computers/"+config.botId)
+        guard response["botId"] as? String == config.botId, let state=response["state"] as? String else {throw Failure.unknown}
+        return ComputerState(rawValue:state) ?? .unknown
+    }
+
+    func recentMessages() async throws -> [Line] {
+        guard engine == .openBot else {throw Failure.invalid}
+        let path="/api/v2/organizations/"+config.org+"/conversations/"+config.target+"/messages"
+        let page=try await call(path+(config.botId.isEmpty ? "" : "?botId="+config.botId))
+        guard let rows=page["messages"] as? [Object] else {throw Failure.unknown}
+        return Self.transcript(rows)
+    }
+
+    static func transcript(_ rows:[Object]) -> [Line] {
+        rows.reversed().compactMap { row in
+            guard let role=row["role"] as? String, ["person","bot"].contains(role),
+                  row["status"] as? String=="completed",let text=row["text"] as? String,!text.isEmpty else {return nil}
+            // A group can have several people. Do not claim every person's message as our own.
+            return Line(mine:false,text:role=="person" ? (Locale.preferredLanguages.first?.hasPrefix("zh")==true ? "参与者" : "Participant") + " · " + text : text)
+        }
     }
 }

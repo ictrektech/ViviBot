@@ -122,6 +122,38 @@ private struct Conversation:View {
     let changed:()->Void
     @State private var settings=false
     @State private var connected=false
+    @State private var refreshID=UUID()
+    @State private var loadingHistory=false
+    @State private var computer=""
+    @State private var historyError=""
+    @MainActor private func reloadOpenBot() async {
+        guard engine == .openBot, let config=Connection.load(engine), room.job == nil else {return}
+        let id=refreshID
+        loadingHistory=true
+        historyError=""
+        computer=""
+        defer { if refreshID==id {loadingHistory=false} }
+        let client=Client(engine:engine,config:config)
+        async let status = try? client.computerState()
+        do {
+            let lines=try await client.recentMessages()
+            guard !Task.isCancelled,refreshID==id,room.job==nil else {return}
+            room.lines=lines
+        } catch {
+            guard !Task.isCancelled,refreshID==id else {return}
+            historyError=t("Could not refresh this conversation.","未能刷新对话，请检查连接和读取权限。")
+        }
+        let state=await status
+        guard !Task.isCancelled,refreshID==id,!config.botId.isEmpty else {return}
+        switch state {
+        case .ready: computer=t("Cloud computer online","云电脑在线")
+        case .starting: computer=t("Cloud computer starting","云电脑启动中")
+        case .absent: computer=t("Cloud computer starts on demand","云电脑按需启动")
+        case .failed: computer=t("Cloud computer failed to start","云电脑启动失败")
+        case .unreachable: computer=t("Cloud computer unreachable","云电脑无法连接")
+        default: computer=t("Cloud computer status unavailable","无法获取云电脑状态")
+        }
+    }
     @Environment(\.colorScheme) var scheme
     var body:some View {
         VStack(spacing:8) {
@@ -131,11 +163,17 @@ private struct Conversation:View {
                         .font(.subheadline).lineLimit(1).truncationMode(.middle)
                 }.disabled(room.job != nil).padding(.horizontal)
             }
+            if engine == .openBot && connected {
+                Button { refreshID=UUID() } label:{
+                    Label(computer.isEmpty ? t("Refresh conversation","刷新对话") : computer,systemImage:"arrow.clockwise")
+                }.font(.footnote).disabled(loadingHistory || room.job != nil)
+                if !historyError.isEmpty {Text(historyError).font(.footnote).foregroundStyle(.secondary)}
+            }
             ScrollViewReader { proxy in
                 GeometryReader { bounds in
                 ScrollView {
                     LazyVStack(spacing:12) {
-                        if room.lines.isEmpty {
+                        if loadingHistory && room.lines.isEmpty { ProgressView() } else if room.lines.isEmpty {
                             Welcome(height:bounds.size.height,engine:engine,connected:connected,setup:{settings=true}) { prompt in
                                 room.draft=prompt
                             }
@@ -169,7 +207,7 @@ private struct Conversation:View {
                     }
                     else {settings=true}
                 } label: {Image(systemName:"arrow.up.circle.fill").font(.system(size:36))}
-                .accessibilityLabel(t("Send","发送")).disabled(room.job != nil || room.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || room.draft.utf16.count>16000)
+                .accessibilityLabel(t("Send","发送")).disabled(loadingHistory || room.job != nil || room.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || room.draft.utf16.count>16000)
             }.padding(9).seaGlass(30).frame(maxWidth:740)
              .padding(.horizontal).padding(.bottom,8)
         }.tint(scheme == .light ? navy : .cyan)
@@ -178,7 +216,15 @@ private struct Conversation:View {
             ToolbarItem(placement:.topBarTrailing){Button{settings=true}label:{Image(systemName:"slider.horizontal.3")}.accessibilityLabel(t("Settings","设置")).disabled(room.job != nil)}
          }
          .onAppear{connected=Connection.load(engine) != nil}
-         .sheet(isPresented:$settings){Setup(engine:engine){connected=Connection.load(engine) != nil;changed()}}
+         .task(id:refreshID){await reloadOpenBot()}
+         .sheet(isPresented:$settings){Setup(engine:engine){
+             connected=Connection.load(engine) != nil
+             changed()
+             loadingHistory=false
+             computer=""
+             historyError=""
+             refreshID=UUID()
+         }}
     }
 }
 private struct Setup:View {

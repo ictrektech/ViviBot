@@ -15,5 +15,6 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/openbot.sh verify
+      - run: python3 scripts/import-sidebar.py --check
       - if: github.event_name != 'pull_request'
         run: bash scripts/openbot.sh check

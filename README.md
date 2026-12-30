@@ -57,3 +57,17 @@ git diff --cached --stat
 ```
 
 更新前检查上游许可证、接口和客户端差异。脚本只暂存快照和锁文件变更，拒绝嵌套子模块。验证三端后提交并推送 ViviBot，再更新 VAI 中的 ViviBot 引用。
+
+### OpenBot in ViviAgent and iOS / 连接 OpenBot
+
+In ViviAgent, open ViviBot → OpenBot → connection settings. Load conversations and search their names. Pinned conversations come first. Load more pages to widen the search. Leave the key empty to reuse it only for the same HTTPS origin and organization. No new public ViviBot API is required.
+
+在 ViviAgent 侧栏打开 ViviBot，选择 OpenBot，在连接设置中加载对话。置顶对话排在前面，可按名称搜索已加载的对话。切换同一服务器、同一组织的对话时可留空复用已保存的密钥。换服务器或组织需重新提供密钥。
+
+On iOS, select OpenBot, enter the hosted or self-hosted HTTPS origin, organization ID and API key, then choose a conversation and save. Refresh shows the latest page of completed text messages. For a single Bot it also checks the caller's computer status. Group chats omit botId. A failed status check does not prevent chat. This check neither provisions a computer nor grants desktop control.
+
+iOS 选择 OpenBot，填写托管或自建服务的 HTTPS 根地址、组织 ID 和 API Key，选择对话并保存。点击顶部刷新可读取最近一页已完成的文字消息。单 Bot 对话同时查询云电脑状态，群聊不指定 Bot。状态不可用时仍可对话。查询不会启动机器，也不会授予远程桌面权限。
+
+The Swift client reads GET /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages and GET /api/v2/organizations/{organizationId}/computers/{botId} using the saved Bearer credential. See [conversations](upstream/openbot/api/openapi/conversations.yaml) and [computers](upstream/openbot/api/openapi/computers.yaml). These are upstream routes, not new VOS endpoints.
+
+After updating upstream, run `python3 scripts/import-sidebar.py` and review the generated desktop functions and license. Run `python3 sync.py <destination>` for each embedded desktop copy. CI checks the imported functions against the pinned TypeScript source.

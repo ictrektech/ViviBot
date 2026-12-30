@@ -67,3 +67,14 @@ test('pause only after a receipt, resume without resending',async()=>{
  assert.deepEqual(record,['test',undefined])
  assert.equal(c.request('view',d).history.at(-1).text,'finished')
 })
+test('switch OpenBot conversation without forwarding the key across organizations or hosts',()=>{
+  let record
+  const c=controller({load:()=>record,save:(_,v)=>{record=v},allowed:()=>true})
+  const data={...base,engine:'OpenBot'}
+  c.request('configure',data)
+  const next={...data,target:'other',token:''}
+  assert.equal(c.request('configure',next).target,'other')
+  assert.equal(record.config.token,base.token)
+  assert.throws(()=>c.request('configure',{...next,origin:'https://other.example.org'}))
+  assert.throws(()=>c.request('configure',{...next,org:'other'}))
+})
