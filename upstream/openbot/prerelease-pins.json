@@ -1,0 +1,4 @@
+{
+  "$comment": "Pre-release dependencies OpenBot may ship on, each with why and the last day it holds (at most 30 days ahead). scripts/check-stable-pins.ts fails CI on any other pre-release pin, on one that has run out, and on one nothing uses any more.",
+  "exceptions": []
+}

@@ -1,0 +1,19 @@
+name: OpenBot upstream
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths: ['upstream/**', 'scripts/openbot.sh']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/openbot.sh verify
+      - if: github.event_name != 'pull_request'
+        run: bash scripts/openbot.sh check

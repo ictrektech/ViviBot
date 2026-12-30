@@ -39,3 +39,21 @@ Desktop **Run on** lists saved VOS hosts by account. Manage hosts uses the exist
 在「服务」中选择 OpenChamber 或 V-Scheduler，在「模型」中明确选择要使用的模型。前者可按项目权限使用工具，后者仅对话。连接失败时点击重试或主动切换服务。选择「连接器」→ 连接，在服务商页面授权，返回后验证并刷新。已撤销的授权需重新连接。组织专用应用请联系组织管理员。
 
 桌面端「运行位置」直接列出侧边栏已保存的 VOS 主机和账号。「管理主机」沿用 VOS 登录。iOS 填写证书受信任的 NAS HTTPS 地址和 VOS 账号密码，登录并加载模型，选择后保存。钥匙串仅保存会话凭据，过期后重新登录。高级配对仅使用已配置的 ViviBot 服务。Console 设备发现依赖平台接口。
+
+## OpenBot 源码与更新 / Upstream source
+
+[CopilotKit/OpenBot](https://github.com/CopilotKit/OpenBot) 的完整源码位于 [upstream/openbot](upstream/openbot)，随 ViviBot 普通检出，无需初始化第二层子模块。[锁文件](upstream/openbot.lock) 记录提交和 Git 树哈希。保留 [MIT 许可证](upstream/openbot/LICENSE)，CopilotKit Intelligence 单独授权。快照只用作源码基线，VOS 镜像不打包整个上游服务。
+
+Keep the snapshot pristine. Adapt the embedded client in desktop/, the VOS integration in server/ and the native SwiftUI client in ios/. Check the [v2 API](upstream/openbot/api/openapi/) against all clients, including hosted and self-hosted conversations, connectors and bot selection. Preserve the seal, inline navigation, VOS host sessions and Console account flow.
+
+Run from the ViviBot root. The weekly read-only **OpenBot upstream** workflow flags a changed main branch with a comparison link. Exit code 2 means review is needed. No automatic deployment occurs.
+
+```sh
+bash scripts/openbot.sh verify
+bash scripts/openbot.sh check
+# After reviewing the comparison and licensing, use the full SHA printed above.
+bash scripts/openbot.sh update <reviewed-40-character-sha>
+git diff --cached --stat
+```
+
+更新前检查上游许可证、接口和客户端差异。脚本只暂存快照和锁文件变更，拒绝嵌套子模块。验证三端后提交并推送 ViviBot，再更新 VAI 中的 ViviBot 引用。

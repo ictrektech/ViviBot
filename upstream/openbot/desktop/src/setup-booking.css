@@ -1,0 +1,64 @@
+/*
+ * OpenBot for Business's calendar, on its page: a surface of its own height, which the calendar is
+ * fitted into (`BookingCalendar` `fit`), so loading, ready and failure all keep the same box and
+ * the rows under it never move. The surface takes the room the window has below the page's heading
+ * (about 290px of the window is above it and around it), so the whole calendar shows without
+ * scrolling: a month at full size from a window about 950px tall, scaled down a little below that,
+ * never under 420px. A taller view (a day's times) is scaled to fit, never scrolled inside. The
+ * rows come under it, and the page scrolls to them.
+ */
+.business-calendar > .setup-booking-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  height: clamp(420px, calc(100vh - 290px), 660px);
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: center;
+}
+
+/* Absolute placement keeps a frame's own height out of the surface's geometry. */
+.business-calendar > .setup-booking-surface > .booking-calendar {
+  position: absolute;
+  inset: 8px;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.business-calendar .booking-calendar-loading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 15px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* The way to the browser where the calendar would be, at the top of the surface, never below the fold. */
+.business-calendar > .setup-booking-surface:has(> .book-a-demo-fallback) {
+  justify-content: flex-start;
+  padding-top: 48px;
+}
+
+.business-calendar > .setup-booking-surface > .book-a-demo-fallback {
+  width: 100%;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  align-items: center;
+}
+
+/* On the page the way on is a button of its own size, as Sign in to OpenBot Cloud is. */
+.business-calendar a.button-link.primary {
+  width: auto;
+}
