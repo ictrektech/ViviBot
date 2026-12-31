@@ -11,14 +11,15 @@ tray.className='attachments'
 $('composer').before(tray)
 function showFiles(){
   tray.replaceChildren()
-  const ref=taskDrafts.get(selected)
+  const draft=taskDrafts.get(selected)
+  const ref=draft||localChat.task()
   tray.hidden=!ref&&(selected!=='OpenChamber'||!attachments.length)
   if(ref){
     const chip=document.createElement('button')
     chip.type='button'
-    chip.textContent='↗ '+ref.source+' · '+ref.title+' · '+ref.id.slice(-9)+' ×'
+    chip.textContent=(draft?'↗ ':t('Following up · ','继续引用 · '))+ref.source+' · '+ref.title+' · '+ref.id.slice(-9)+' ×'
     chip.title=ref.id+' · '+t('Remove task reference','移除任务引用')
-    chip.onclick=()=>{taskDrafts.delete(selected);showFiles()}
+    chip.onclick=()=>{taskDrafts.delete(selected);localChat.clearTask();showFiles()}
     tray.append(chip)
   }
   if(selected!=='OpenChamber')return
@@ -84,6 +85,8 @@ async function refresh(){
   if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},400)
 }
 let selected=selectedService()
+window.addEventListener('vivi-chats',showFiles)
+window.addEventListener('vivi-task-change',showFiles)
 const resetChats=installConversationPicker(data=>api('conversations','POST',data),
   ()=>current?.links.find(row=>row.engine==='OpenBot'))
 $('engine').onchange=()=>{
@@ -105,7 +108,7 @@ $('composer').onsubmit=async e=>{
   if(!text||$('send').disabled)return
   $('send').disabled=true
   if(localChat.active(device)){
-    const ref=taskDrafts.get(device)
+    const ref=taskDrafts.get(device)||localChat.task()
     if(!ref&&(device!=='OpenChamber'||!attachments.length))return localChat.send(text)
     const files=device==='OpenChamber'?attachments.slice():[]
     $('engine').disabled=true
