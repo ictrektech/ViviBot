@@ -155,3 +155,7 @@ ViviBot displays incoming answer text while a supported chat model is generating
 On desktop, choose **Run on → Direct chat only**, select Token Mesh or OpenCode Zen under **Provider**, then open settings to load models with your API key. These providers also appear in the local model picker. Selecting one switches to a separate chat without local agent tools. Return to the local agent to resume its draft. The public API is unchanged.
 
 在桌面版选择「运行位置 → 仅模型对话」，在「模型服务」中选择 Token Mesh 或 OpenCode Zen，然后打开设置，用自己的 API 密钥加载模型。也可从本机模型列表选择这两项。直连会打开独立对话，无法调用本机工具。切回本机助手可恢复原草稿。公开 API 没有变化。
+
+VOS · 服务 → 仅模型对话 → 模型服务 → Token Mesh 或 OpenCode Zen。在设置中加载模型。两者的草稿和对话独立，公开 API 不变。
+
+VOS · Service → Direct chat only → Provider → Token Mesh or OpenCode Zen. Load models in Settings. Each provider has its own draft and chat. The public API is unchanged.

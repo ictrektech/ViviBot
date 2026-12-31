@@ -38,8 +38,9 @@ function report(e){
   $('status').textContent=e.message==='401'?t('Reopen from VOS to sign in','请从 VOS 重新打开并授权'):t('Check the service or connection settings','请检查服务和连接设置')
 }
 function action(id,fn){$(id).onclick=()=>Promise.resolve().then(fn).catch(report)}
+const selectedService=()=>$('engine').value==='chat'?$('provider').value:$('engine').value
 async function refresh(){
-  const n=++seq, engine=$('engine').value
+  const n=++seq, engine=selectedService()
   $('cloudModel').hidden=true
   if(localChat.active(engine))return localChat.connect(engine,token)
   const [status,{tasks}]=await Promise.all([api('status'),api('tasks')])
@@ -71,19 +72,22 @@ async function refresh(){
   if(bottom)thread.scrollTop=thread.scrollHeight
   if(waiting)setTimeout(()=>{if(seq===n)refresh().catch(report)},400)
 }
-let selected=$('engine').value
+let selected=selectedService()
 const resetChats=installConversationPicker(data=>api('conversations','POST',data),
   ()=>current?.links.find(row=>row.engine==='OpenBot'))
 $('engine').onchange=()=>{
   localChat.close()
   drafts.set(selected,$('message').value)
-  selected=$('engine').value
+  selected=selectedService()
+  $('providerControl').hidden=$('engine').value!=='chat'
+  $('status').textContent=''
   showFiles()
   $('message').value=drafts.get(selected)||''
   $('thread').replaceChildren()
   $('send').disabled=true
   return refresh().catch(report)
 }
+$('provider').onchange=()=>{if($('engine').value==='chat')return $('engine').onchange()}
 $('composer').onsubmit=async e=>{
   e.preventDefault()
   const text=$('message').value.trim(),device=selected
@@ -122,7 +126,7 @@ function configure(selected,current){
   $('serviceList').textContent=''
   const model=selected!=='OpenBot'
   $('hint').textContent=t('Changing the connection deletes its history. Model calls may incur charges.','更换连接会清空对应历史记录，模型调用可能产生费用。')
-  $('name').textContent=[...$('engine').options].find(option=>option.value===selected).text
+  $('name').textContent=$(model?'provider':'engine').selectedOptions[0].text
   $('origin').parentElement.hidden=model
   $('botField').hidden=model
   $('org').required=!model
@@ -193,6 +197,8 @@ action('done',()=>$('devices').close())
 $('devices').onclose=()=>{$('issued').value='';$('issued').hidden=true}
 function localize(){
 ui.labels()
+$('engine').querySelector('[value=chat]').text=['Direct chat only','仅模型对话','僅模型對話','モデルとの対話のみ','모델 채팅 전용','Только чат с моделью','Discussion sans agent'][ui.index()]
+$('providerLabel').textContent=['Provider','模型服务','模型服務','モデル提供元','모델 제공자','Провайдер','Fournisseur'][ui.index()]
 $('services').textContent=t('Refresh my OpenBot services','刷新我的 OpenBot 服务')
 $('createKey').textContent=t('Sign in with Console and create a Token Mesh key','使用 Console 登录并创建 Token Mesh 密钥')
 $('model').ariaLabel=t('Model','模型')

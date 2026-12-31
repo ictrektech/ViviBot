@@ -49,14 +49,17 @@ function Services({engine,choose,manage}){
     let active=true
     bridge.serviceLinks().then(rows=>{if(active)setLinks(rows||[])}).catch(()=>{})
     return ()=>{active=false}
-  },[engine.value])
+  },[engine.value,node('provider').value])
   const choices=Array.from(model.options).filter(o=>o.value&&!o.disabled)
   return <div className="vivi-services">{Array.from(engine.options).filter(o=>!o.hidden).map(item=>{
     const current=item.value===engine.value
     const local=['OpenChamber','V-Scheduler'].includes(item.value)
-    const link=links?.find(row=>row.engine===item.value)
+    const direct=item.value==='chat'
+    const provider=node('provider')
+    const link=links?.find(row=>row.engine===(direct?provider.value:item.value))
     const detail=item.value==='OpenChamber'?tr('Projects and tools|项目与工具调用|專案和工具|プロジェクトとツール|프로젝트와 도구|Проекты и инструменты|Projets et outils'):
       item.value==='V-Scheduler'?tr('Chat with VOS models|使用 VOS 模型对话|使用 VOS 模型對話|VOS モデルと会話|VOS 모델 채팅|Чат с моделями VOS|Chat avec les modèles VOS'):
+      direct?[provider.selectedOptions[0].text,link?.target].filter(Boolean).join(' · '):
       link?.target||tr('External service|外部服务|外部服務|外部サービス|외부 서비스|Внешний сервис|Service externe')
     return <section key={item.value} aria-current={current}>
       <button disabled={engine.disabled} onClick={()=>choose(item.value)}><span>{item.text}<small>{detail}</small></span>{current&&'✓'}</button>
@@ -65,6 +68,10 @@ function Services({engine,choose,manage}){
         model.dispatchEvent(new Event('change',{bubbles:true}))
       }}>{choices.map(o=><option key={o.value} value={o.value}>{o.text}</option>)}</select>}
       <button disabled={engine.disabled||node('reload').disabled} onClick={()=>node('reload').click()}>↻ {node('reload').ariaLabel}</button></>}
+      {direct&&current&&<select disabled={engine.disabled} aria-label={node('providerLabel').textContent} value={provider.value} onChange={e=>{
+        provider.value=e.target.value
+        provider.dispatchEvent(new Event('change',{bubbles:true}))
+      }}>{Array.from(provider.options).map(o=><option key={o.value} value={o.value}>{o.text}</option>)}</select>}
       {!local&&<button disabled={engine.disabled} onClick={()=>choose(item.value,true)}>{manage}</button>}
     </section>
   })}</div>
@@ -131,7 +138,7 @@ function Workspace(){
           {rows.map(row=><button key={row.id} disabled={!bridge.ready()} aria-current={row.active} onClick={()=>{bridge.open(row.id);compact()}}>
             <span>{row.title}<small>{row.model}</small></span>
           </button>)}
-        </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{desktop ? (engine.value==='chat' ? node('choice').selectedOptions[0]?.text : engine.selectedOptions[0]?.text) : engine.value} · {say('manage')}</button>)}
+        </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{desktop ? (engine.value==='chat' ? node('choice').selectedOptions[0]?.text : engine.selectedOptions[0]?.text) : (engine.value==='chat'?node('provider'):engine).selectedOptions[0]?.text} · {say('manage')}</button>)}
         {view==='services'&&!desktop&&<Services engine={engine} choose={choose} manage={say('manage')}/>}
         {view==='services'&&desktop&&Array.from(engine.options).filter(o=>!o.hidden).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
         {view==='apps'&&<Directory locale={bridge.locale()}/>}
