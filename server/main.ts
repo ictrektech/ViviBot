@@ -34,7 +34,7 @@ async function identity(value:string) {
     if(!result.ok)throw Error('Console')
     return result.status===204?{}:result.json()
   },apps:async()=>{
-    const result=await fetch(gateway.origin+'/v1000/app/list?page_num=1&page_size=200',{
+    const result=await fetch(gateway.origin+'/v1000/app/list?page=0&page_size=100',{
       redirect:'error',signal:AbortSignal.timeout(12000),
       headers:{Authorization:'Bearer '+value,Accept:'application/json'}})
     if(result.status===401||result.status===403)throw Object.assign(Error('denied'),{status:403})

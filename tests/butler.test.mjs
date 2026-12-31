@@ -112,3 +112,37 @@ test('a silent host never blocks the conversation',async()=>{
   assert.equal((await send(api,engine)).history.at(-1).text,'answer')
   assert.match(requests[0].messages[0].content,/the host did not answer/)
 })
+
+import {intent,perform} from '../desktop/butler.mjs'
+test('host queries use actual pages and fixed app endpoints',async()=>{
+  assert.equal(intent('这台vos上安装了什么'),'apps')
+  assert.equal(intent('看一下算力节点'),'nodes')
+  assert.equal(intent('删除调度任务'),undefined)
+  const {reply,available}=await perform('apps',async path=>({total:2,data:[
+    {app_id:path.includes('page=0')?'com.ictrek.v-office':'com.ictrek.image-studio'}]}),true)
+  assert.deepEqual(available,['apps','files','jobs','outputs'])
+  assert.match(reply,/image-studio/)
+  assert.match((await perform('tasks',async()=>{throw Error('HTTP 403')},true)).reply,/权限/)
+})
+test('save requires confirmation, prevents path injection and verifies receipt',async()=>{
+  let writes=0
+  const save=input=>perform('save',async(path,text)=>{
+    writes++
+    assert.equal(path,'/api/com.ictrek.v-office/api/v1/files/QA.md?if-match-token=new')
+    return {name:'QA.md',size:Buffer.byteLength(text)}
+  },false,input)
+  const input={name:'QA.md',text:'测试'}
+  assert.ok((await save(input)).failed)
+  assert.ok((await save({...input,name:'../QA.md',confirmed:true})).failed)
+  assert.ok((await save({...input,confirmed:true})).created)
+  assert.equal(writes,1)
+})
+test('normal chat is not hijacked and removed accounts cannot write',async()=>{
+  for(const text of ['我安装了 Python 但报错','怎么生成任务','What does installed mean?'])assert.equal(intent(text),undefined)
+  let hosts=[{id:1,origin:'https://test.invalid',username:'a'}],sent=false
+  const api=linked({allowed:()=>true,accounts:()=>({loadHosts:async()=>hosts,platformToken:async()=>{hosts=[];return 'example'},hostSession:()=>{sent=true}})})
+  const [{id}]=await api('hosts')
+  const result=await api('hostAction',{id,action:'save',input:{name:'test.md',text:'test',confirmed:true}})
+  assert.equal(result.failed,true)
+  assert.equal(sent,false)
+})

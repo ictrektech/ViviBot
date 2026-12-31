@@ -5,8 +5,10 @@ const localChat=(()=>{
   const active=name=>['V-Scheduler','OpenChamber'].includes(name)
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   function close(){
+    document.querySelector('dialog.vos-actions')?.close()
     const old=live
     live=null
+    $('hostActions').hidden=true
     old?.controller.abort()
     old?.detach?.()
     old?.frame?.remove()
@@ -22,7 +24,7 @@ const localChat=(()=>{
     live.session=null
     $('thread').replaceChildren(ui.welcome())
     $('send').disabled=!$('model').value
-    $('status').textContent=live.agent?t('OpenChamber tools and permissions apply.','使用 OpenChamber 的工具和权限。'):t('Chat only · V-Scheduler','仅对话 · V-Scheduler')
+    $('status').textContent=live.agent?t('OpenChamber tools and permissions apply.','使用 OpenChamber 的工具和权限。'):t('Host apps · V-Scheduler','主机应用 · V-Scheduler')
   }
   function bubble(text,mine=false){
     const item=document.createElement('article')
@@ -166,6 +168,14 @@ const localChat=(()=>{
     $('project').replaceChildren()
     try{
       if(!token||token.startsWith('vb_'))throw Error('401')
+      a.token=token
+      $('hostActions').hidden=false
+      $('hostActions').textContent=t('Host apps','主机应用')
+      $('hostActions').onclick=async()=>{
+        const mod=await butlerModule()
+        if(live===a)await mod.actionPanel({label:location.host,zh:t('en','zh')==='zh',valid:()=>live===a,
+          draft:$('message').value,call:(action,input)=>invoke(a,action,t('en','zh')==='zh',input)})
+      }
       if(a.agent)await chamber(a)
       else{
         a.token=token
@@ -184,7 +194,13 @@ const localChat=(()=>{
       change()
     }catch(e){
       if(live!==a)return
-      close()
+      // Model discovery can fail even while the user's VOS apps are reachable.
+      if(a.token){
+        a.detach?.()
+        a.frame?.remove()
+        a.detach=null
+        a.frame=null
+      }else close()
       $('local').hidden=false
       $('project').hidden=true
       $('model').replaceChildren(new Option(t('Connection failed','连接失败'),''))
@@ -224,10 +240,24 @@ const localChat=(()=>{
     }
     return mod.butlerContext({...a.facts.facts,models:[m&&m.qualified].filter(Boolean)})
   }
+  async function invoke(a,action,zh,input){
+    const mod=await butlerModule()
+    return mod.perform(action,async(path,content)=>{
+      if(live!==a||a.controller.signal.aborted)throw Error('401')
+      const r=await fetch(path,{credentials:'omit',redirect:'error',cache:'no-store',
+        signal:AbortSignal.any([a.controller.signal,AbortSignal.timeout(18000)]),
+        headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/octet-stream'},
+        method:content===undefined?'GET':'PUT',body:content})
+      if(!r.ok||live!==a)throw Error(String(r.status))
+      const data=await r.json()
+      if(data.success===false||typeof data.code==='number'&&data.code!==0)throw Error('failed')
+      return data.data??data
+    },zh,input)
+  }
   async function run(a,m,text,progress,files){
     if(!a.agent){
       const mod=await butlerModule()
-      const messages=mod.withButler([...a.messages.slice(-10),{role:'user',content:text}],await butlerContext(a,m))
+      const messages=mod.withButler([...a.messages.filter(x=>!x.hostOnly).slice(-10),{role:'user',content:text}],await butlerContext(a,m))
       const result=await a.call('v1/chat/completions',{model:m.qualified,messages,stream:true,max_tokens:2048},progress)
       if(typeof result==='string')return result
       return result.choices[0].message.content
@@ -305,10 +335,12 @@ const localChat=(()=>{
       if(follow)requestAnimationFrame(()=>{if(live===a)thread.scrollTop=thread.scrollHeight})
     }
     try{
-      const reply=await run(a,model,text,update,files)
+      const action=!files?.length&&(await butlerModule()).intent(text)
+      const reply=action?(await invoke(a,action,/[一-鿿]/.test(text))).reply:await run(a,model,text,update,files)
       if(typeof reply!=='string'||!reply.trim())throw Error()
       if(live!==a)return
-      a.messages.push({role:'user',content:text},{role:'assistant',content:reply})
+      const tag=action?{hostOnly:true}:{}
+      a.messages.push({role:'user',content:text,...tag},{role:'assistant',content:reply,...tag})
       if(!a.current){
         a.current={id:crypto.randomUUID(),messages:a.messages,session:a.session,
           title:text.slice(0,80),project:$('project').value,index:$('model').value,
@@ -316,6 +348,7 @@ const localChat=(()=>{
         a.chats.unshift(a.current)
         a.chats.length=Math.min(40,a.chats.length)
       }
+      a.current.session=a.session
       update(reply,false)
       $('status').textContent=''
       $('send').disabled=false

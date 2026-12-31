@@ -25,3 +25,10 @@
 「同步连接到 Console」会共享备注、服务类型及适用的 MCP 地址。不要把密钥写入备注或地址。其他设备需要 Console 连接接口可用并取得短期授权，或由用户重新授权。本机与 Console 需分别断开，彻底撤销授权请到服务商的设置中操作。直连无需登录 OpenBot。在 OpenBot 的全部连接器目录可按组织权限查找并添加应用。这里的 API Key 选项仍由组织的集成服务提供。
 
 VOS · 服务 → 仅模型对话 → 模型服务 → Token Mesh 或 OpenCode Zen。在设置中加载模型。两者的草稿和对话独立，公开 API 不变。
+
+
+### ViviBot · VOS
+
+在桌面端选择「运行位置」中的具体 VOS 主机，或在 VOS 和 VAI 空间的 ViviBot 中选择 OpenChamber 或 V-Scheduler，点击「主机应用」。当前账号可直接查已安装应用、算力节点、调度任务、V-Office 文件、Image Studio 任务和结果、HybRAG 知识库。也可以在已连接的对话中输入「查看算力节点」或「这台 VOS 上安装了什么」。列表不交给模型整理。普通模型对话仍会附带主机信息。写入时选「新建文档」，核对主机、文件名和正文后点「确认创建」。仅新建 .md 或 .txt 文件，不覆盖同名文件。没有权限请检查当前主机账号。未确认保存时，请先查询文件，避免重复提交。 沿用各应用现有 VOS Bearer 接口，配对令牌不可用。列表显示最多 100 条，任务按服务默认页返回。正文最多 64000 字符，UTF-8 二进制传输，校验返回的名称和字节数。
+
+GET /v1000/app/list?page=0&page_size=100 · GET /api/com.ictrek.v-scheduler/scheduler/api/v1/{nodes,tasks} · GET /api/com.ictrek.v-office/api/v1/files · GET /api/com.ictrek.image-studio/api/v1/{jobs,outputs} · GET /app/com.ictrek.hybrag/api/v1/knowledge-bases · PUT /api/com.ictrek.v-office/api/v1/files/{name}?if-match-token=new
