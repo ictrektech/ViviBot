@@ -18,6 +18,14 @@ profiles:
     caps: {arch: arm64}
     conflicts: [amd-cpu]
 require-profiles: true
+dependencies:
+  apps:
+    # The V-Scheduler engine lists models from the VOS model gateway. The
+    # OpenChamber engine keeps working without it, so this never blocks the
+    # installation of ViviBot itself.
+    - id: com.ictrek.v-scheduler
+      version: latest
+      optional: true
 oauth2:
   client: {}
 storage:
