@@ -205,9 +205,29 @@ const localChat=(()=>{
         e.message==='empty'?t('No chat models available','暂无可用对话模型'):name+t(' unavailable. Check installation and VOS permissions, then reconnect.',' 无法连接，请检查安装和 VOS 授权后重新连接。')
     }
   }
+  // The butler answers from observed host facts. The shared module is the same
+  // one the desktop adapter uses, so both hosts describe a machine the same way.
+  let butler
+  async function butlerModule(){ return butler??=import('./butler.mjs') }
+  async function butlerContext(a,m){
+    const mod=await butlerModule()
+    if(!a.facts||a.facts.until<Date.now()){
+      let facts
+      try{
+        const result=await request(a,'/app/com.ictrek.vivibot/api/host/apps')
+        facts={host:{name:'This VOS host',origin:location.origin,username:result&&result.user||''},apps:mod.normalizeApps(result&&result.apps)}
+      }catch(error){
+        facts={host:{name:'This VOS host',origin:location.origin},
+          unreachable:error&&error.message==='403'?'this account may not read the host':'the host did not answer'}
+      }
+      a.facts={until:Date.now()+(facts.unreachable?15000:60000),facts}
+    }
+    return mod.butlerContext({...a.facts.facts,models:[m&&m.qualified].filter(Boolean)})
+  }
   async function run(a,m,text,progress,files){
     if(!a.agent){
-      const messages=[...a.messages.slice(-10),{role:'user',content:text}]
+      const mod=await butlerModule()
+      const messages=mod.withButler([...a.messages.slice(-10),{role:'user',content:text}],await butlerContext(a,m))
       const result=await a.call('v1/chat/completions',{model:m.qualified,messages,stream:true,max_tokens:2048},progress)
       if(typeof result==='string')return result
       return result.choices[0].message.content

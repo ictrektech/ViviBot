@@ -10,6 +10,8 @@ Open **Guide and API** in settings for request formats and troubleshooting.
 
 Choose OpenChamber or V-Scheduler under Service and pick a Model. OpenChamber uses the selected project's tools and permissions. V-Scheduler offers chat only. Retry failed connections or explicitly switch services. Go to Connectors → Connect, grant access on the provider page, then return to verify and refresh. Reconnect revoked accounts. Ask your administrator about organization-only apps.
 
+Butler mode: before each turn ViviBot reads read-only facts about the connected VOS host (host name, address, signed-in account, installed applications, available chat models) and passes them to the model, so you can ask "what is installed on this VOS" directly. If the host is unreachable or access is denied it says plainly that it cannot read the host state instead of guessing. It applies after you pick a host under VOS hosts on the desktop, and covers this machine only on the VOS page. Facts refresh once a minute. They are read-only, with no install, start, stop or uninstall.
+
 ## VAI Space · ViviBot
 
 VAI Space requires OpenChamber and ViviBot. The store installs them or reuses compatible installations. V-Scheduler is optional. Once authorized, choose an available model under Models and compute.

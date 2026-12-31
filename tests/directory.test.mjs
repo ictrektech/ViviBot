@@ -78,8 +78,11 @@ test('linked hosts revalidate the account and model before a prompt',async()=>{
      assert.equal(options.redirect,'error')
      if(url.endsWith('/status'))return Response.json({links:[]})
      if(url.endsWith('/models'))return Response.json({data:{models}})
+     if(url.includes('/v1000/app/list'))return Response.json({data:{total:1,data:[{app_id:'com.ictrek.v-scheduler',name:'V-Scheduler',state:'installed'}]}})
      const input=JSON.parse(options.body)
      assert.equal(input.model,'node/chat')
+     assert.equal(input.messages[0].role,'system')
+     assert.match(input.messages[0].content,/com\.ictrek\.v-scheduler/)
      assert.equal(input.messages.at(-1).content,'Hello')
      sent++
      return Response.json({choices:[{message:{content:'answer'}}]})

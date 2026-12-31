@@ -2,6 +2,7 @@ import {direct,connections} from '../desktop/apps.mjs'
 import {createCipheriv,createDecipheriv} from 'node:crypto'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {services,connectors,conversations} from '../desktop/directory.mjs'
+import {normalizeApps} from '../desktop/butler.mjs'
 import {models,complete,endpoints} from '../desktop/models.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes,randomUUID } from 'node:crypto'
@@ -117,6 +118,11 @@ export function hub(file,origins,fetcher=fetch) {
       if(!origins.includes(config.origin))fail(403)
       if(path==='computer')return computer(config)
       return path==='connectors'?connectors(config,body,fetcher):services(config,fetcher)
+    }
+    if(method==='GET'&&path==='host/apps'){
+      admin()
+      if(!user.apps)fail(403)
+      return user.apps().then(payload=>({apps:normalizeApps(payload),user:owner}))
     }
     if(method==='GET'&&path==='status'){
       const links=all('SELECT engine,config FROM links WHERE owner=?',owner).map(r=>{

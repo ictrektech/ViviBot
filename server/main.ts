@@ -6,8 +6,8 @@ process.umask(0o077)
 const prefix='/app/com.ictrek.vivibot/'
 const origins=(process.env.VIVIBOT_ORIGINS||'https://api.open.bot').split(',').map(s=>s.trim()).filter(s=>s.startsWith('https://'))
 const service=hub(process.env.VIVIBOT_DATABASE||'/data/vivibot.sqlite',origins)
-const files=new Map(['index.html','guide.html','discovery.js','vos.js','local.js','auth.js','chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].map(name=>[
-  name,readFileSync(new URL((['chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].includes(name)?'../desktop/':'./')+name,import.meta.url))
+const files=new Map(['index.html','guide.html','discovery.js','vos.js','local.js','auth.js','butler.mjs','chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].map(name=>[
+  name,readFileSync(new URL((['butler.mjs','chat.css','mascot.png','picker.css','seal.png','interface.js','conversation-picker.js','openbot-sidebar.js'].includes(name)?'../desktop/':'./')+name,import.meta.url))
 ]))
 for(const name of ['vivi.js','vivi.css']){
   const dir=process.env.VIVIBOT_WORKSPACE_DIR
@@ -16,7 +16,8 @@ for(const name of ['vivi.js','vivi.css']){
 async function identity(value:string) {
   if(value.startsWith('vb_'))return service.session(value)
   if(!value) return
-  const response=await fetch(process.env.VOS_OIDC_USERINFO_URL||'http://172.17.0.1:8105/v1000/oauth2/userinfo',{
+  const gateway=new URL(process.env.VOS_OIDC_USERINFO_URL||'http://172.17.0.1:8105/v1000/oauth2/userinfo')
+  const response=await fetch(gateway,{
     headers:{Authorization:'Bearer '+value},redirect:'error',signal:AbortSignal.timeout(5000)
   })
   if(!response.ok)return
@@ -25,7 +26,6 @@ async function identity(value:string) {
   const claims=data.data??data
   const sub=claims.sub??claims.id??claims.user_id
   if((typeof sub==='string'&&sub.trim())||Number.isSafeInteger(sub))return {owner:String(sub),platform:async(path:string,method='GET',body?:unknown,revision?:string)=>{
-    const gateway=new URL(process.env.VOS_OIDC_USERINFO_URL||'http://172.17.0.1:8105/v1000/oauth2/userinfo')
     const url=gateway.origin+path.replace('/api/v1/vivi/','/v1000/vivi/')
     const result=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{
       Authorization:'Bearer '+value,...(revision!=null?{'If-Match':String(revision)}:{}),
@@ -33,6 +33,15 @@ async function identity(value:string) {
     },body:body&&JSON.stringify(body)})
     if(!result.ok)throw Error('Console')
     return result.status===204?{}:result.json()
+  },apps:async()=>{
+    const result=await fetch(gateway.origin+'/v1000/app/list?page_num=1&page_size=200',{
+      redirect:'error',signal:AbortSignal.timeout(12000),
+      headers:{Authorization:'Bearer '+value,Accept:'application/json'}})
+    if(result.status===401||result.status===403)throw Object.assign(Error('denied'),{status:403})
+    if(!result.ok)throw Error('platform')
+    const body=await result.json()
+    if(body.code!==undefined&&body.code!==0)throw Object.assign(Error('denied'),{status:403})
+    return body.data??body
   }}
 }
 export const server=createServer(async(req,res)=>{
@@ -43,7 +52,7 @@ export const server=createServer(async(req,res)=>{
   if(!path.startsWith(prefix)){res.writeHead(404).end();return}
   const key=path.slice(prefix.length)||'index.html'
   if(files.has(key)&&req.method==='GET'){
-    res.setHeader('Content-Type',key.endsWith('.js')?'text/javascript':key.endsWith('.css')?'text/css':key.endsWith('.png')?'image/png':'text/html; charset=utf-8')
+    res.setHeader('Content-Type',key.endsWith('.js')||key.endsWith('.mjs')?'text/javascript':key.endsWith('.css')?'text/css':key.endsWith('.png')?'image/png':'text/html; charset=utf-8')
     res.end(files.get(key));return
   }
   res.setHeader('Content-Type','application/json')

@@ -15,6 +15,8 @@ const {randomUUID}=require('node:crypto')
   }
   if(url.startsWith('https://vos.invalid/v1000/vivi/connections'))return new Response(null,{status:404})
   if(url==='https://vos.invalid/me')return Response.json({data:{sub:opts.headers.Authorization.slice(7)}})
+  if(url.startsWith('https://vos.invalid/v1000/app/list'))return Response.json({data:{total:1,data:[
+    {app_id:'com.ictrek.v-scheduler',name:'V-Scheduler',version:'1.4.0',state:'installed'}]}})
   if(url==='https://token.ictrek.com/v1/models'){
     assert.equal(opts.headers.Authorization,'Bearer sample')
     return Response.json({data:[{id:'vos:mock/chat',protocols:['openai.chat'],status:'active'}]})
@@ -118,7 +120,12 @@ const {randomUUID}=require('node:crypto')
     if(req.url().endsWith('/models'))return route.fulfill({json:{models:['org/chat','org/ocr'].map(qualified=>({qualified,kind:'chat',endpoints:['chat_completions']}))}})
     assert.equal(req.postDataJSON().stream,true)
     assert.equal(req.postDataJSON().model,'org/chat')
-    assert.equal(req.postDataJSON().messages.length,1)
+    const messages=req.postDataJSON().messages
+    assert.equal(messages.length,2)
+    assert.equal(messages[0].role,'system')
+    assert.match(messages[0].content,/com\.ictrek\.v-scheduler/)
+    assert.equal(messages[1].role,'user')
+    assert.equal(messages[1].content,'hello')
     return route.fulfill({contentType:'text/event-stream',body:['**Scheduler',' OK**'].map(content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\r\n\r\n').join('')+'data: [DONE]\n\n'})
   })
   await page.goto(root)
