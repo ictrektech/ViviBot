@@ -66,7 +66,7 @@ export const server=createServer(async(req,res)=>{
       if(req.headers['content-type']?.split(';')[0]!=='application/json'){res.writeHead(415).end('{}');return}
       let s=''
       req.setEncoding('utf8')
-      for await(const chunk of req){s+=chunk;if(s.length>32000){res.writeHead(413).end('{}');return}}
+      for await(const chunk of req){s+=chunk;if(s.length>(key==='api/history'?400000:32000)){res.writeHead(413).end('{}');return}}
       try{body=JSON.parse(s)}catch{res.writeHead(400).end('{}');return}
       if(!body||Array.isArray(body)||typeof body!=='object'){res.writeHead(400).end('{}');return}
     }

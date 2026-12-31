@@ -32,3 +32,8 @@ VOS · 服务 → 仅模型对话 → 模型服务 → Token Mesh 或 OpenCode Z
 在桌面端选择「运行位置」中的具体 VOS 主机，或在 VOS 和 VAI 空间的 ViviBot 中选择 OpenChamber 或 V-Scheduler，点击「主机应用」。当前账号可直接查已安装应用、算力节点、调度任务、V-Office 文件、Image Studio 任务和结果、HybRAG 知识库。也可以在已连接的对话中输入「查看算力节点」或「这台 VOS 上安装了什么」。列表不交给模型整理。普通模型对话仍会附带主机信息。写入时选「新建文档」，核对主机、文件名和正文后点「确认创建」。仅新建 .md 或 .txt 文件，不覆盖同名文件。没有权限请检查当前主机账号。未确认保存时，请先查询文件，避免重复提交。 沿用各应用现有 VOS Bearer 接口，配对令牌不可用。列表显示最多 100 条，任务按服务默认页返回。正文最多 64000 字符，UTF-8 二进制传输，校验返回的名称和字节数。
 
 GET /v1000/app/list?page=0&page_size=100 · GET /api/com.ictrek.v-scheduler/scheduler/api/v1/{nodes,tasks} · GET /api/com.ictrek.v-office/api/v1/files · GET /api/com.ictrek.image-studio/api/v1/{jobs,outputs} · GET /app/com.ictrek.hybrag/api/v1/knowledge-bases · PUT /api/com.ictrek.v-office/api/v1/files/{name}?if-match-token=new
+
+
+在 V-Office 中，可说「把“初稿 A.txt”改名为“终稿 B.txt”」。核对原名和新名后确认。助手重新读取文件列表，核实新文件名存在且原名已消失。未能核实时先打开 V-Office 查看，避免重复操作。接口中有同名参数时，用 path.name 指定原名、body.name 指定新名。
+
+从「主机应用 → 发现应用操作」搜索应用，查看操作和必填参数。可以问「Image Studio 有哪些模板」，指明操作时可用 name=value 补充参数。提交写操作前核对主机、路径和内容，取消不会提交。接口不可见、参数类型不兼容或权限不足时请在来源应用检查。VAI 空间里把任务拖到海豹或面板，检查输入框上方的引用，点 × 可移除。发送「这是啥」时按 ID 读取当前账号可见的任务和产物。在 VOS 或 VAI 空间打开 ViviBot → 对话 → 对话记录。相同主机、账号和服务共享已保存的问答。选中记录恢复原模型和项目，原模型或项目不可用时只读。切换到 OpenChamber 还能查找其保留的、标题以 ViviBot · 开头的旧会话。未保存到任何服务的旧临时记录无法恢复。

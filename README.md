@@ -84,9 +84,9 @@ The VOS build compiles the original OpenBot Strip, StripItem, SidebarProvider, S
 
 On a Linux build host, run `bash scripts/build-workspace.sh "$HOME/dev/build/vai/vivibot/web"` and set `VIVIBOT_WORKSPACE_DIR=$HOME/dev/build/vai/vivibot/web` for server/main.ts and tests/routing.cjs. The image build includes the assets directly. Refresh the pinned source using scripts/openbot.sh and rebuild the adapter after upstream changes.
 
-对话 → 新对话。仅在本次连接中保留最近 40 个成功的本地对话，重新连接、切换服务或刷新页面会清空此列表。首次使用 OpenChamber 且没有项目时，确认后在 fs/home 返回的 chatsRoot 下创建 ViviBot 文件夹并登记项目。若被拒绝，请在 OpenChamber 中创建项目后重试。VOS 本地服务无需 OpenBot 账号。
+在 VOS 或 VAI 空间打开 ViviBot → 对话 → 对话记录。相同主机、账号和服务共享已保存的问答。选中记录恢复原模型和项目，原模型或项目不可用时只读。切换到 OpenChamber 还能查找其保留的、标题以 ViviBot · 开头的旧会话。未保存到任何服务的旧临时记录无法恢复。首次使用 OpenChamber 且没有项目时，确认后在 fs/home 返回的 chatsRoot 下创建 ViviBot 文件夹并登记项目。若被拒绝，请在 OpenChamber 中创建项目后重试。VOS 本地服务无需 OpenBot 账号。
 
-Chats → New chat. Up to 40 successful local chats remain available during this connection. Reloading, reconnecting or switching services clears this list. If OpenChamber has no project, confirmation creates and registers ViviBot under chatsRoot from fs/home. If denied, create a project in OpenChamber and retry. Local VOS services need no OpenBot account.
+Open ViviBot → Chats → Chat history on VOS or in VAI Space. Saved turns are shared on the same host, account and service. Select a chat to restore its model and project. If either is unavailable, the chat is read-only. OpenChamber also lists retained older sessions titled ViviBot · … . Old in-memory chats that no service retained cannot be recovered. If OpenChamber has no project, confirmation creates and registers ViviBot under chatsRoot from fs/home. If denied, create a project in OpenChamber and retry. Local VOS services need no OpenBot account.
 
 GET /app/com.ictrek.vivibot/api/computer · Authorization: Bearer &lt;VOS_ACCESS_TOKEN&gt; · 200 application/json {"state":"ready"}
 
@@ -174,3 +174,22 @@ On desktop, select a saved VOS host under Run on. In ViviBot on VOS or in VAI Sp
 GET /v1000/app/list?page=0&page_size=100 · GET /api/com.ictrek.v-scheduler/scheduler/api/v1/{nodes,tasks} · GET /api/com.ictrek.v-office/api/v1/files · GET /api/com.ictrek.image-studio/api/v1/{jobs,outputs} · GET /app/com.ictrek.hybrag/api/v1/knowledge-bases · PUT /api/com.ictrek.v-office/api/v1/files/{name}?if-match-token=new
 
 Packaging resolves the optional V-Scheduler minimum from the verified stable catalog. A missing publication stops packaging. An absent scheduler does not prevent installation.
+
+
+## Host actions and history / 主机操作与历史
+
+在 V-Office 中，可说「把“初稿 A.txt”改名为“终稿 B.txt”」。核对原名和新名后确认。助手重新读取文件列表，核实新文件名存在且原名已消失。未能核实时先打开 V-Office 查看，避免重复操作。接口中有同名参数时，用 path.name 指定原名、body.name 指定新名。
+
+从「主机应用 → 发现应用操作」搜索应用，查看操作和必填参数。可以问「Image Studio 有哪些模板」，指明操作时可用 name=value 补充参数。提交写操作前核对主机、路径和内容，取消不会提交。接口不可见、参数类型不兼容或权限不足时请在来源应用检查。VAI 空间里把任务拖到海豹或面板，检查输入框上方的引用，点 × 可移除。发送「这是啥」时按 ID 读取当前账号可见的任务和产物。
+
+Ask V-Office to rename a file, for example “V-Office rename "Draft A.txt" to "Final B.txt"”. Review both names before confirming. ViviBot checks the file list for the new name and the absence of the old name. If verification fails, check V-Office before retrying. For duplicate parameter names, use path.name for the source and body.name for the destination.
+
+Search Host apps → Discover actions for an app and its required parameters. Ask “List Image Studio templates” or specify an operation with name=value arguments. Check the target, path and contents before approving a change. Cancel to skip it. Check the source app if no compatible API is visible or access is denied. In VAI Space, drop a task on the seal or panel. Check the reference above the composer or remove it with ×. Send “What is this?” to look up the exact task and its visible outputs.
+
+POST /app/com.ictrek.vivibot/api/history · application/json · Authorization: Bearer &lt;VOS access token&gt; · {"engine":"OpenChamber"} / {"engine":"V-Scheduler"} → {"chats":[{id,title,model,project,session,created}]} · + chat → {"turns":[{question,answer,local}]} · + turn,model,question,answer[,project,session,local] → {"saved":true}.
+
+GET /v1000/app/routes?page=0&amp;page_size=100 → data.apps[].{app_id,name,state,version} · GET /{api|app}/{app_id}/{openapi.json|api/openapi.json|api/v1/openapi.json} → OpenAPI 3 · GET /api/com.ictrek.v-scheduler/scheduler/api/v1/tasks/{task_id} → data.{task_id,status,app_id,app_task_id,result}
+
+仅当前 VOS 用户可用。配对设备禁止访问。chat 和 turn 为 1–120 位英数字、下划线或短横线，分别指定会话和轮次，重复轮次不再写入。model、question、answer 是非空字符串，长度上限依次为 512、64000、128000。project 默认空字符串，最长 2048。session 默认空字符串，非空时为 ses_ 开头的会话 ID，最长 120。local 默认 false，true 表示只在主机显示，读取为 1 或 0。列表按更新时间 created（毫秒）倒序取 100 项，标题取最新问题前 80 个字符，id 对应 chat。每个会话返回最近 100 轮，按发送顺序排列。无记录返回空数组。400 检查字段，401 重新授权，403 检查用户身份，413 请求超过 400000 字符，415 请使用 JSON。保存失败不会重发操作。应用目录从第 0 页开始，最多读取 50 页。操作限当前应用路径下声明的 GET、POST、PATCH、PUT、DELETE 和简单标量参数，最终权限和返回值由来源应用决定。
+
+Only the signed-in VOS user has access. Paired devices are excluded. chat and turn identify a conversation and an idempotent turn (1–120 letters, digits, underscores or hyphens). model, question and answer are nonempty strings limited to 512, 64000 and 128000 characters respectively. project (max 2048) and session (ses_ ID, max 120) default to empty strings. local defaults to false and marks host-only results when true, returned as 0 or 1. Lists contain up to 100 chats by descending created time (milliseconds). id is chat, title is the latest question truncated to 80 characters. The last 100 turns appear in chronological order. Empty results return empty arrays. Check fields on 400, sign in on 401, check permissions on 403, reduce requests over 400000 characters on 413 and use JSON on 415. Save failures never replay actions. Directory pages start at zero, up to 50 pages. Only declared GET, POST, PATCH, PUT and DELETE operations under the app mount with simple scalar parameters are supported. The source app controls access and response formats.

@@ -25,6 +25,7 @@ const labels = {
   apps:['Apps','应用','應用','アプリ','앱','Приложения','Applis'],
   devices:['Devices','设备','裝置','デバイス','기기','Устройства','Appareils'],
   fresh:['New chat','新对话','新對話','新しい会話','새 채팅','Новый чат','Nouvelle discussion'],
+  history:['Chat history','对话记录','對話記錄','会話履歴','대화 기록','История чатов','Historique'],
   recent:['This connection','本次连接','本次連線','今回の接続','현재 연결','Это подключение','Cette connexion'],
   search:['Search chats','搜索对话','搜尋對話','会話を検索','채팅 검색','Поиск чатов','Rechercher'],
   empty:['No conversations yet','暂无对话','暫無對話','会話はありません','채팅 없음','Нет чатов','Aucune discussion'],
@@ -133,9 +134,9 @@ function Workspace(){
         {view==='chats'&&(local?<React.Fragment>
           <button disabled={!bridge.ready()} onClick={()=>{bridge.open();search('');compact()}}><IconPlus/>{say('fresh')}</button>
           <input type="search" placeholder={say('search')} value={query} onChange={e=>search(e.target.value)}/>
-          <small>{say('recent')}</small>
+          <small>{say(desktop?'recent':'history')}</small>
           {rows.length===0&&<p>{say('empty')}</p>}
-          {rows.map(row=><button key={row.id} disabled={!bridge.ready()} aria-current={row.active} onClick={()=>{bridge.open(row.id);compact()}}>
+          {rows.map(row=><button key={row.id} disabled={desktop?!bridge.ready():engine.disabled} aria-current={row.active} onClick={()=>{bridge.open(row.id);compact()}}>
             <span>{row.title}<small>{row.model}</small></span>
           </button>)}
         </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{desktop ? (engine.value==='chat' ? node('choice').selectedOptions[0]?.text : engine.selectedOptions[0]?.text) : (engine.value==='chat'?node('provider'):engine).selectedOptions[0]?.text} · {say('manage')}</button>)}

@@ -91,7 +91,10 @@ const {randomUUID}=require('node:crypto')
       projects=req.postDataJSON().projects
       assert.equal(projects[0].path,'/authorized/chats/ViviBot')
     }
+    const legacy={id:'ses_legacy',title:'ViviBot · legacy question',model:{id:'example',providerID:'local'},location:{directory:'/authorized/chats/ViviBot'}}
     const data={
+     'session?limit=500':[legacy],'session/ses_legacy':legacy,
+     'session/ses_legacy/message?limit=200&order=desc':[{type:'assistant',content:[{type:'text',text:'legacy answer'}]},{type:'user',text:'legacy question'}],
      'plugin':[], 'config/settings':{projects},'fs/home':{home:'/home/user',chatsRoot:'/authorized/chats'},
      'model?types=chat':[{providerID:'local',modelID:'example'}],
      'openchamber/sessions':{sessionId:'ses_one'},'session/ses_one':{model:{id:'example',providerID:'local'}},
@@ -117,6 +120,7 @@ const {randomUUID}=require('node:crypto')
   await page.route('**/api/com.ictrek.v-scheduler/**',async route=>{
     const req=route.request()
     assert.equal(req.headers().authorization,'Bearer one')
+    if(req.url().endsWith('/tasks/qa-reference'))return route.fulfill({json:{data:{task_id:'qa-reference',app_id:'com.example.image',status:'succeeded'}}})
     if(req.url().endsWith('/nodes'))return route.fulfill({json:{data:[{id:'QA-node',health_state:'ready'}]}})
     if(req.url().endsWith('/models'))return route.fulfill({json:{models:['org/chat','org/ocr'].map(qualified=>({qualified,kind:'chat',endpoints:['chat_completions']}))}})
     assert.equal(req.postDataJSON().stream,true)
@@ -209,6 +213,34 @@ const {randomUUID}=require('node:crypto')
     await page.setViewportSize({width:1280,height:780})
   }
   console.log('PASS OpenChamber project + prompt, Scheduler qualified model + isolated history')
+  await page.reload()
+  await page.locator('#model option').nth(1).waitFor({state:'attached'})
+  await page.locator('#workspace .vivi-list button').filter({hasText:'hello'}).first().click()
+  await page.getByText('Agent OK').waitFor()
+  assert.equal(await page.inputValue('#model'),'0')
+  console.log('PASS OpenChamber history restored after a reload without replaying the prompt')
+  const noModels='**/model?types=chat'
+  await page.route(noModels,r=>r.fulfill({json:[]}))
+  await page.reload()
+  await page.locator('#workspace .vivi-list button').filter({hasText:'hello'}).first().click()
+  await page.getByText('Agent OK').waitFor()
+  assert.equal(await page.locator('#send').isDisabled(),true)
+  assert.equal(await page.inputValue('#model'),'')
+  await page.unroute(noModels)
+  await page.reload()
+  await page.locator('#model option').nth(1).waitFor({state:'attached'})
+  console.log('PASS saved chats remain readable with no available model')
+  await page.locator('.vivi-list button').filter({hasText:'legacy question'}).click()
+  await page.getByText('legacy answer').waitFor()
+  await page.fill('#message','这台vos上安装了什么')
+  await page.click('#send')
+  await page.locator('#thread article').nth(3).waitFor()
+  await page.waitForFunction(()=>!document.querySelector('#engine').disabled)
+  await page.reload()
+  await page.locator('.vivi-list button').filter({hasText:'这台vos上安装了什么'}).click()
+  await page.getByText('legacy answer').waitFor()
+  assert.equal(await page.locator('#thread article').count(),4)
+  console.log('PASS legacy transcript survives a host action and reload')
   started=false
   await page.evaluate(root=>{
     const f=document.createElement('iframe')
@@ -229,6 +261,28 @@ const {randomUUID}=require('node:crypto')
   await embedded.locator('.return-answer').click()
   assert.equal(await page.evaluate(()=>window.answer),'Agent OK')
   assert.equal(await embedded.locator('.attachments button').count(),0)
+  await page.locator('iframe[data-vai-workspace]').evaluate(f=>f.dispatchEvent(new CustomEvent('vai:bot-open',{
+    detail:{text:'',model:'',task:{type:'vs',id:'qa-reference',source:'V-Scheduler',title:'Sample'}},cancelable:true
+  })))
+  await embedded.locator('.attachments button').filter({hasText:'Sample'}).waitFor()
+  assert.equal(await embedded.locator('#message').inputValue(),'')
+  await embedded.locator('#message').fill('这是啥')
+  await embedded.locator('#send').click()
+  await embedded.locator('#thread article:not(.user)').filter({hasText:'qa-reference'}).waitFor()
+  await embedded.locator('.attachments button').waitFor({state:'detached'})
+  await page.evaluate(()=>window.viviWorkspace.open())
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await page.waitForFunction(()=>window.viviWorkspace.rows().some(x=>x.title.includes('qa-reference')))
+  await page.evaluate(()=>window.viviWorkspace.open(window.viviWorkspace.rows().find(x=>x.title.includes('qa-reference')).id))
+  await page.locator('#thread article:not(.user)').filter({hasText:'qa-reference'}).waitFor()
+  await embedded.locator('#message').fill('未发送的草稿')
+  await page.locator('#message').fill('这个任务的状态？')
+  await page.locator('#send').click()
+  await page.locator('#thread article:not(.user)').filter({hasText:'qa-reference'}).nth(1).waitFor()
+  await embedded.locator('#thread article:not(.user)').filter({hasText:'qa-reference'}).nth(1).waitFor({timeout:6000})
+  assert.equal(await embedded.locator('#message').inputValue(),'未发送的草稿')
+  console.log('PASS open VAI sidebar follows the standalone reply without reloading')
+  console.log('PASS task chip → exact lookup → standalone chat history → follow-up')
   await page.locator('iframe[data-vai-workspace]').evaluate(f=>f.dispatchEvent(new CustomEvent('vai:bot-section',{detail:'apps'})))
   await embedded.locator('.bot-directory').waitFor()
   await page.locator('iframe[data-vai-workspace]').evaluate(f=>f.remove())

@@ -113,3 +113,14 @@ test('OpenBot picker scopes saved keys to owner, origin and organization', async
    assert.equal(r(owner,'GET','status').links[0].target,'b')
  } finally {hubApi.close()}
 })
+test('VOS and space can resume the same turn, never another user or paired device',()=>{
+ const r=hub(':memory:',[]).route
+ const engine='OpenChamber',chat='chat1',a={owner:'a'}
+ const turn={engine,chat,turn:'one',model:'provider / model',question:'what?',answer:'done',local:true}
+ for(let i=0;i<2;i++)assert.ok(r(a,'POST','history',turn).saved)
+ assert.equal(r(a,'POST','history',{engine}).chats.length,1)
+ assert.deepEqual(r(a,'POST','history',{engine,chat}).turns.map(x=>x.answer),['done'])
+ assert.deepEqual(r({owner:'b'},'POST','history',{engine,chat}).turns,[])
+ assert.deepEqual(r(a,'POST','history',{engine:'V-Scheduler'}).chats,[])
+ assert.throws(()=>r({...a,id:'device'},'POST','history',{engine}),{status:403})
+})

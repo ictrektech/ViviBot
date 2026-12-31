@@ -5,12 +5,23 @@ document.documentElement.lang=navigator.language
 let token='',current,seq=0
 const drafts=new Map()
 const attachments=[]
+const taskDrafts=new Map()
 const tray=document.createElement('div')
 tray.className='attachments'
 $('composer').before(tray)
 function showFiles(){
   tray.replaceChildren()
-  tray.hidden=selected!=='OpenChamber'||!attachments.length
+  const ref=taskDrafts.get(selected)
+  tray.hidden=!ref&&(selected!=='OpenChamber'||!attachments.length)
+  if(ref){
+    const chip=document.createElement('button')
+    chip.type='button'
+    chip.textContent='↗ '+ref.source+' · '+ref.title+' · '+ref.id.slice(-9)+' ×'
+    chip.title=ref.id+' · '+t('Remove task reference','移除任务引用')
+    chip.onclick=()=>{taskDrafts.delete(selected);showFiles()}
+    tray.append(chip)
+  }
+  if(selected!=='OpenChamber')return
   for(const file of attachments){
     const remove=document.createElement('button')
     remove.type='button'
@@ -94,13 +105,17 @@ $('composer').onsubmit=async e=>{
   if(!text||$('send').disabled)return
   $('send').disabled=true
   if(localChat.active(device)){
-    if(device!=='OpenChamber'||!attachments.length)return localChat.send(text)
-    const files=attachments.slice()
+    const ref=taskDrafts.get(device)
+    if(!ref&&(device!=='OpenChamber'||!attachments.length))return localChat.send(text)
+    const files=device==='OpenChamber'?attachments.slice():[]
     $('engine').disabled=true
     tray.inert=true
     try{
       const payload=await Promise.all(files.map(promptFile))
-      if(await localChat.send(text,payload))attachments.splice(0,files.length)
+      if(await localChat.send(text,payload,ref)){
+        attachments.splice(0,files.length)
+        taskDrafts.delete(device)
+      }
     }catch{report(Error('File'));$('send').disabled=false}
     finally{tray.inert=false;$('engine').disabled=false;showFiles()}
     return
@@ -400,7 +415,9 @@ if(spaceFrame?.dataset.vaiWorkspace==='1'){
     const box=$('message')
     const files=detail.files||[]
     if(!Array.isArray(files)||files.length+attachments.length>8||[...files,...attachments].reduce((n,f)=>n+f.size,0)>8388608)return
-    const target=files.length?'OpenChamber':detail.model?'V-Scheduler':selected
+    const task=detail.task
+    if(task&&(!['vs','im','kb','mt','voice'].includes(task.type)||typeof task.id!=='string'||!task.id||task.id.length>256))return
+    const target=task&&!localChat.active(selected)?'OpenChamber':files.length?'OpenChamber':detail.model?'V-Scheduler':selected
     const existing=target===selected?box.value:drafts.get(target)||''
     const combined=[existing,detail.text].filter(Boolean).join('\n\n')
     if(box.maxLength>=0&&combined.length>box.maxLength)return
@@ -408,6 +425,7 @@ if(spaceFrame?.dataset.vaiWorkspace==='1'){
     const switching=target!==selected
     if(switching)$('engine').value=target
     const ready=switching?$('engine').onchange():null
+    if(task)taskDrafts.set(target,task)
     attachments.push(...files)
     showFiles()
     box.value=combined

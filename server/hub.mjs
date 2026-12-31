@@ -36,12 +36,14 @@ export function hub(file,origins,fetcher=fetch) {
     return direct({load,save,allowed:()=>true,transport:fetcher})
   }
   db.exec(`CREATE TABLE IF NOT EXISTS devices (owner TEXT,id TEXT PRIMARY KEY,hash TEXT UNIQUE,name TEXT,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS chat_turns(owner TEXT,engine TEXT,chat TEXT,turn TEXT,project TEXT,model TEXT,session TEXT,question TEXT,answer TEXT,local INTEGER,created INTEGER,PRIMARY KEY(owner,engine,chat,turn));
     CREATE TABLE IF NOT EXISTS links (owner TEXT,engine TEXT,config TEXT,PRIMARY KEY(owner,engine));
     CREATE TABLE IF NOT EXISTS jobs (owner TEXT,id TEXT PRIMARY KEY,request TEXT,engine TEXT,text TEXT,status TEXT,output TEXT,created INTEGER,UNIQUE(owner,request));
     UPDATE jobs SET status='unknown' WHERE status='working'`)
   const run=(sql,...params)=>db.prepare(sql).run(...params)
   const get=(sql,...params)=>db.prepare(sql).get(...params)
   const all=(sql,...params)=>db.prepare(sql).all(...params)
+  if(!all('PRAGMA table_info(chat_turns)').some(x=>x.name==='reference'))db.exec('ALTER TABLE chat_turns ADD COLUMN reference TEXT')
   const fail=status=>{throw Object.assign(Error('rejected'),{status})}
   function session(token){
     const device=get('SELECT owner,id FROM devices WHERE hash=? AND expires>?',digest(token),Date.now())
@@ -88,6 +90,27 @@ export function hub(file,origins,fetcher=fetch) {
     const {owner,id:device}=user
     if(!owner)fail(401)
     const admin=()=>{if(device)fail(403)}
+    if(path==='history'&&method==='POST'){
+      admin()
+      const {engine,chat,turn,model,project='',session='',question,answer,local=false}=body
+      const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(v)
+      const field=(v,max)=>typeof v==='string'&&v.length<=max
+      if(!['OpenChamber','V-Scheduler'].includes(engine))fail(400)
+      if(chat===undefined)return {chats:all(`SELECT chat AS id,project,model,session,substr(question,1,80) AS title,created
+        FROM chat_turns WHERE owner=? AND engine=? AND rowid IN
+        (SELECT max(rowid) FROM chat_turns WHERE owner=? AND engine=? GROUP BY chat)
+        ORDER BY rowid DESC LIMIT 100`,owner,engine,owner,engine)}
+      if(!valid(chat))fail(400)
+      if(turn===undefined)return {turns:all('SELECT question,answer,local,reference FROM chat_turns WHERE owner=? AND engine=? AND chat=? ORDER BY rowid DESC LIMIT 100',owner,engine,chat).reverse().map(({reference,...turn})=>reference?{...turn,task:JSON.parse(reference)}:turn)}
+      if(!valid(turn)||!field(model,512)||!model||!field(project,2048)||!field(session,120)||session&&!/^ses_[\w-]+$/.test(session)||
+         !field(question,64000)||!field(answer,128000)||!question||!answer||typeof local!=='boolean')fail(400)
+      const task=body.task
+      if(task!==undefined&&(!['vs','im','kb','mt','voice'].includes(task?.type)||!field(task.id,256)||!task.id||
+        !field(task.baseId??'',256)||!field(task.title??'',512)||!field(task.source??'',256)))fail(400)
+      const reference=task?JSON.stringify({type:task.type,id:task.id,baseId:task.baseId,title:task.title,source:task.source}):null
+      run('INSERT OR IGNORE INTO chat_turns VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',owner,engine,chat,turn,project,model,session,question,answer,Number(local),Date.now(),reference)
+      return {saved:true}
+    }
     if(method==='POST'&&path==='directApps'){admin();return localApps(owner)(body)}
     if(method==='POST'&&path==='accountApps'){
       admin()
