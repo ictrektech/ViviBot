@@ -34,7 +34,11 @@ These page-only routes require the current VOS identity. The paired-device API i
 
 Choose OpenChamber or V-Scheduler under Service and pick a Model. OpenChamber uses the selected project's tools and permissions. V-Scheduler offers chat only. Retry failed connections or explicitly switch services. Go to Connectors → Connect, grant access on the provider page, then return to verify and refresh. Reconnect revoked accounts. Ask your administrator about organization-only apps.
 
-Desktop **Run on** lists saved VOS hosts by account. Manage hosts uses the existing VOS login. Choose a model after selecting the host. On iOS use the HTTPS origin with a trusted certificate, VOS username and password, then load models and save a choice. Only the session credential is kept in Keychain. Sign in again on expiry. Advanced pairing can only use saved ViviBot services. Console discovery depends on the platform API.
+Desktop **Run on** lists saved VOS hosts by account. Manage hosts uses the existing VOS login. Choose a model after selecting the host.
+
+The butler reads the selected host before it answers. Each turn starts with the host name, address, signed-in account, installed applications and available chat models, passed to the model as context, so "what is installed on this VOS" is answered from the machine instead of from general knowledge. On the VOS page the same context covers the local machine through GET /app/com.ictrek.vivibot/api/host/apps, which requires the VOS user bearer; paired device tokens get 403. Facts are read-only, cached for a minute, and an unreachable host degrades to a plain statement instead of blocking the conversation.
+
+桌面端「运行位置」在每轮对话前读取所选主机的只读事实：主机名、地址、登录账号、已安装应用清单和可用对话模型，作为上下文交给模型，因此「这台 VOS 上装了什么」由本机事实回答。VOS 页面通过 GET /app/com.ictrek.vivibot/api/host/apps 对本机做同样的事，需 VOS 本人令牌，配对设备令牌返回 403。事实只读，缓存一分钟，主机不可达时降级为明确说明，不阻断对话。 On iOS use the HTTPS origin with a trusted certificate, VOS username and password, then load models and save a choice. Only the session credential is kept in Keychain. Sign in again on expiry. Advanced pairing can only use saved ViviBot services. Console discovery depends on the platform API.
 
 在「服务」中选择 OpenChamber 或 V-Scheduler，在「模型」中明确选择要使用的模型。前者可按项目权限使用工具，后者仅对话。连接失败时点击重试或主动切换服务。选择「连接器」→ 连接，在服务商页面授权，返回后验证并刷新。已撤销的授权需重新连接。组织专用应用请联系组织管理员。
 
