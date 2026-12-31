@@ -215,7 +215,7 @@ const localChat=(()=>{
       let facts
       try{
         const result=await request(a,'/app/com.ictrek.vivibot/api/host/apps')
-        facts={host:{name:'This VOS host',origin:location.origin,username:result&&result.user||''},apps:mod.normalizeApps(result&&result.apps)}
+        facts={host:{name:'This VOS host',origin:location.origin,username:result&&result.user||''},apps:result&&Array.isArray(result.apps)?result.apps:[]}
       }catch(error){
         facts={host:{name:'This VOS host',origin:location.origin},
           unreachable:error&&error.message==='403'?'this account may not read the host':'the host did not answer'}
