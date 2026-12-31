@@ -24,7 +24,7 @@ dependencies:
     # OpenChamber engine keeps working without it, so this never blocks the
     # installation of ViviBot itself.
     - id: com.ictrek.v-scheduler
-      version: latest
+      version: '__SCHEDULER_RANGE__'
       optional: true
 oauth2:
   client: {}

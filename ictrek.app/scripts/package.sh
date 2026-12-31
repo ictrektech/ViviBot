@@ -20,6 +20,13 @@ python3 - "$tmp/root" "$v" <<'PY'
 from pathlib import Path
 import hashlib,sys,yaml,re
 sys.path.insert(0,'scripts')
+from verified_release import verified_release
+scheduler=verified_release('com.ictrek.v-scheduler','ictrektech/V-Scheduler')
+tag=scheduler['tag_name']
+if not re.fullmatch(r'v[0-9]+[.][0-9]+[.][0-9]+',tag) or scheduler['version']!=tag[1:]:
+ raise ValueError('Invalid published V-Scheduler dependency')
+requirement='>='+tag[1:]
+print('Optional dependency com.ictrek.v-scheduler',tag,requirement)
 root=Path(sys.argv[1])
 env=dict(l.split('=',1) for l in (root/'.env').read_text().splitlines())
 for p in Path('src').rglob('*'):
@@ -29,12 +36,14 @@ for p in Path('src').rglob('*'):
  content=p.read_bytes()
  if p.suffix!='.png':
   s=content.decode().replace('__APP_VERSION__',sys.argv[2])
+  s=s.replace('__SCHEDULER_RANGE__',requirement)
   for k,v in env.items():s=s.replace('${'+k+'}',v)
   assert not re.search(r'__[A-Z_]+__|\$\{\w+_IMAGE\}',s),p
   content=s.encode()
  dest.write_bytes(content)
 load=lambda p:yaml.safe_load((root/p).read_text())
 m=load('manifest.yml')
+assert m['dependencies']['apps']==[dict(id='com.ictrek.v-scheduler',version=requirement,optional=True)]
 assert all((root/f).is_file() for f in [m['icon'],'README.en.md','README.zh-CN.md','configs.yml','.env'])
 assert all(re.match(r'^[^/]+\.[^/]+/.+:.+',v) for v in env.values())
 c=load('docker-compose.yml')
