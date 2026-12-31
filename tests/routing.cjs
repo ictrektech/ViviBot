@@ -70,6 +70,7 @@ const {randomUUID}=require('node:crypto')
     }}
   })
   let firstDocument=true
+  let taskPrompt
   let started=false,projects=[],mkdir=0,ws,early=false
   await page.routeWebSocket('**/api/global/event/ws',socket=>{ws=socket})
   page.once('dialog',async d=>{if(d.type()==='confirm'&&d.message().includes('ViviBot'))await d.accept();else await d.dismiss()})
@@ -101,7 +102,14 @@ const {randomUUID}=require('node:crypto')
      'session/ses_one/message?limit=200&order=desc':started?[{type:'idle'},{type:'assistant',content:[{type:'text',text:'Agent OK'}]},{type:'user',text:'hello',id:'u'}]:[],
      'session/ses_one/prompt':{}
     }
+    if(taskPrompt&&url.endsWith('/message?limit=200&order=desc')){
+      return route.fulfill({json:{data:[{type:'idle'},{type:'assistant',content:[{type:'text',text:'Analysis OK'}]},{type:'user',text:taskPrompt,id:'task-user'}]}})
+    }
     if(url.endsWith('/prompt')){
+      if(req.postDataJSON().text?.startsWith('The user attached this exact VOS task.')){
+        taskPrompt=req.postDataJSON().text
+        return route.fulfill({status:204})
+      }
       if(req.postDataJSON().files){
         assert.deepEqual(req.postDataJSON().files,[{name:'example.pdf',uri:'data:application/pdf;base64,YWJj'}])
         started=true
@@ -282,6 +290,22 @@ const {randomUUID}=require('node:crypto')
   await page.locator('#thread article:not(.user)').filter({hasText:'qa-reference'}).nth(1).waitFor()
   await embedded.locator('#thread article:not(.user)').filter({hasText:'qa-reference'}).nth(1).waitFor({timeout:6000})
   assert.equal(await embedded.locator('#message').inputValue(),'未发送的草稿')
+  for(const question of ['这是啥？请核对任务和输出文件。','Check the task and its output files.']){
+    const replies=page.locator('#thread article:not(.user)')
+    const count=await replies.count()
+    await page.locator('#message').fill(question)
+    await page.locator('#send').click()
+    await replies.nth(count).filter({hasText:'qa-reference'}).waitFor()
+    assert.match(await replies.nth(count).innerText(),/succeeded/)
+  }
+  assert.equal(taskPrompt,undefined)
+  await page.locator('#message').fill('查看任务状态，并分析耗时原因')
+  await page.locator('#send').click()
+  const analysis=page.locator('#thread article:not(.user)').last()
+  await analysis.filter({hasText:'Analysis OK'}).waitFor({timeout:10000})
+  assert.match(await analysis.innerText(),/qa-reference/)
+  assert.match(taskPrompt,/分析耗时原因/)
+  taskPrompt=undefined
   await page.locator('.attachments button').click()
   assert.equal(await page.locator('.attachments button').count(),0)
   console.log('PASS open VAI sidebar follows the standalone reply without reloading')

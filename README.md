@@ -197,3 +197,7 @@ Only the signed-in VOS user has access. Paired devices are excluded. chat and tu
 在 VAI 空间拖入任务，发送后输入框上方会显示「继续引用」。在独立 ViviBot 中打开同一对话，也可以直接问「结果呢？」。引用保留期间，每次发送都会按当前账户权限重新查询原任务。要切换话题，请点卡片上的 × 或新建对话。移除引用不会删除原任务或已保存的记录。
 
 After you drop a task in VAI Space and send a question, the Following up chip stays above the composer. Open the same chat in ViviBot and ask “What about the result?” Each follow-up checks the original task with your current permissions. To change topics, click × on the chip or start a new chat. Removing the reference leaves the task and saved messages intact.
+
+拖入任务后可直接问「这是啥？请核对任务和输出文件。」ViviBot 先按当前账户权限读取任务。调度成功不代表当前账户能打开来源应用的作业。查不到产物时，请在 Image Studio 中核对登录账户和作业。要进一步分析，可继续问「分析耗时原因」，已查到的任务信息会先显示。此操作沿用原有接口。
+
+After dropping a task, ask “Check the task and its output files.” ViviBot reads the record with your account permissions. A successful scheduler status does not grant access to the source job. If outputs are unavailable, check the account and job in Image Studio. For further analysis, ask “Why did it take so long?” The verified task details appear first. The API is unchanged.
