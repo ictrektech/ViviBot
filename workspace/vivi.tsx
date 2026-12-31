@@ -131,7 +131,7 @@ function Workspace(){
           {rows.map(row=><button key={row.id} disabled={!bridge.ready()} aria-current={row.active} onClick={()=>{bridge.open(row.id);compact()}}>
             <span>{row.title}<small>{row.model}</small></span>
           </button>)}
-        </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{engine.value} · {say('manage')}</button>)}
+        </React.Fragment>:<button disabled={node('settings').disabled} onClick={()=>choose(engine.value,true)}>{desktop ? (engine.value==='chat' ? node('choice').selectedOptions[0]?.text : engine.selectedOptions[0]?.text) : engine.value} · {say('manage')}</button>)}
         {view==='services'&&!desktop&&<Services engine={engine} choose={choose} manage={say('manage')}/>}
         {view==='services'&&desktop&&Array.from(engine.options).filter(o=>!o.hidden).map(item=><button key={item.value} disabled={engine.disabled} aria-current={engine.value===item.value} onClick={()=>choose(item.value)}>{item.text}</button>)}
         {view==='apps'&&<Directory locale={bridge.locale()}/>}
