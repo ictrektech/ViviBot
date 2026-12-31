@@ -17,7 +17,7 @@ async function identity(value:string) {
   if(value.startsWith('vb_'))return service.session(value)
   if(!value) return
   const gateway=new URL(process.env.VOS_OIDC_USERINFO_URL||'http://172.17.0.1:8105/v1000/oauth2/userinfo')
-  const response=await fetch(gateway,{
+  const response=await fetch(gateway.href,{
     headers:{Authorization:'Bearer '+value},redirect:'error',signal:AbortSignal.timeout(5000)
   })
   if(!response.ok)return
